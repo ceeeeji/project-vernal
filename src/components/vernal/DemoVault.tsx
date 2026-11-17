@@ -1,0 +1,132 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { usePreferences } from "./preferences";
+import { SettingsPanel } from "./vault/SettingsPanel";
+import { Generator } from "./vault/Generator";
+import { Icon, ServiceMark } from "./vault/Icons";
+import { Dialog, Editor, Inspector } from "./vault/Panels";
+import { changeEntry, dateLabel, initialEntries, newEntry, visibleEntries, webAddress, type View, type Entry, type Fields } from "./vault/model";
+import "./vernal.css";
+import "./vault/dashboard.css";
+
+const navigation = [
+  ["My vault", "vault"], ["Shared vaults", "shared"], ["Favorites", "star"], ["Recent", "recent"], ["Trash", "trash"],
+] as const;
+
+export function DemoVault() {
+  const [entries, setEntries] = useState(initialEntries);
+  const [view, setView] = useState<View>("My vault");
+  const [selected, setSelected] = useState<string | null>("github");
+  const [checked, setChecked] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"default" | "asc" | "desc">("default");
+  const [dialog, setDialog] = useState<"add" | "edit" | "settings" | "account" | "generator" | null>(null);
+  const { preferences, save: savePreferences, appearance } = usePreferences();
+  const [status, setStatus] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const master = useRef<HTMLInputElement>(null);
+  const rows = visibleEntries(entries, view, search, sort);
+  const item = rows.find(row => row.id === selected);
+  const checkCount = rows.filter(row => checked.includes(row.id)).length;
+  const allChecked = rows.length > 0 && checkCount === rows.length;
+
+  useEffect(() => {
+    if (master.current) master.current.indeterminate = checkCount > 0 && !allChecked;
+  }, [checkCount, allChecked]);
+  useEffect(() => {
+    function shortcuts(event: KeyboardEvent) {
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !dialog) {
+        event.preventDefault(); searchRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", shortcuts);
+    return () => window.removeEventListener("keydown", shortcuts);
+  }, [dialog]);
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 3200);
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  function navigate(next: View) {
+    setView(next); setSearch(""); setChecked([]); setSort("default");
+    setSelected(visibleEntries(entries, next, "", "default")[0]?.id ?? null);
+  }
+  function openEntry(id: string) {
+    setSelected(id);
+    if (window.matchMedia("(max-width: 899px)").matches) {
+      requestAnimationFrame(() => document.getElementById("vd-detail")?.scrollIntoView({block: "start"}));
+    }
+  }
+  function move(ids: string[], deleted: boolean) {
+    const at = new Date().toISOString();
+    setEntries(old => old.map(row => ids.includes(row.id) ? changeEntry(row, {deleted}, deleted ? "Moved to Trash" : "Login restored", at) : row));
+    setChecked([]); setStatus(deleted ? "Moved to Trash." : "Restored to My vault.");
+    if (selected && ids.includes(selected)) setSelected(rows.find(row => !ids.includes(row.id))?.id ?? null);
+  }
+  function save(fields: Fields) {
+    const at = new Date().toISOString();
+    if (dialog === "edit" && item) {
+      setEntries(old => old.map(row => row.id === item.id ? changeEntry(row, fields, "Login edited", at) : row));
+      setStatus("Login updated.");
+    } else {
+      const entry = newEntry(crypto.randomUUID(), fields, at);
+      setEntries(old => [entry, ...old]); navigate("My vault"); setSelected(entry.id); setStatus("Login added.");
+    }
+    setDialog(null);
+  }
+  async function copy(value: string, label: string) {
+    try { await navigator.clipboard.writeText(value); setStatus(label+" copied."); }
+    catch { setStatus("Clipboard access is unavailable."); }
+  }
+  function favorite(row: Entry) {
+    const at = new Date().toISOString();
+    setEntries(old => old.map(e => e.id === row.id ? changeEntry(e, { favorite: !e.favorite }, e.favorite ? "Removed from favorites" : "Added to favorites", at) : e));
+  }
+
+  return <div className="vn vd" data-inspect={Boolean(item)} data-compact={preferences.compact} data-theme={appearance} data-reduce-motion={preferences.reduceMotion}>
+    <div className="vn-ambient" aria-hidden="true"/><a className="vn-skip" href="#vd-main">Skip to vault</a>
+    <aside className="vd-rail">
+      <Link href="/" className="vn-brand" aria-label="vernal home">vernal</Link>
+      <nav aria-label="Vault navigation">{navigation.map(([label, icon]) => <button key={label} aria-current={view === label ? "page" : undefined} onClick={() => navigate(label)}><Icon name={icon}/>{label}</button>)}</nav>
+      <div className="vd-rail-footer">
+        <button className="vd-settings-trigger" aria-haspopup="dialog" aria-expanded={dialog === "settings"} onClick={() => setDialog("settings")}><Icon name="settings"/>Settings<span aria-hidden="true" className="vs-chevron">›</span></button>
+        <button className="vd-account" aria-haspopup="dialog" onClick={() => setDialog("account")}><Icon name="account"/>Account</button>
+      </div>
+    </aside>
+    <main id="vd-main" className="vd-main" tabIndex={-1}>
+      <h1>{view}</h1>
+      <div className="vd-toolbar">
+        <div className="vd-search"><Icon name="search"/><input type="search" ref={searchRef} aria-label="Search logins" placeholder="Search logins, usernames, or URLs…" value={search} onChange={e => {setSearch(e.target.value); setChecked([]);}}/><kbd>Ctrl K</kbd></div>
+        <div className="vd-toolbar-actions">
+          <button type="button" className="vd-open-generator" aria-haspopup="dialog" onClick={() => setDialog("generator")}>
+            <Icon name="key"/>Generate password
+          </button>
+          <button className="vd-primary" onClick={() => setDialog("add")}><Icon name="plus"/>Add login</button>
+        </div>
+      </div>
+      {checkCount > 0 && <div className="vd-bulk-actions">
+        <button onClick={() => move(rows.filter(row => checked.includes(row.id)).map(row => row.id), view !== "Trash")}>{view === "Trash" ? "Restore" : "Move to Trash"} ({checkCount})</button>
+      </div>}
+      {rows.length ? <table className="vd-table"><thead><tr>
+        <th><input ref={master} type="checkbox" aria-label="Select all visible logins" checked={allChecked} onChange={() => setChecked(allChecked ? [] : rows.map(row => row.id))}/></th>
+        <th aria-sort={sort === "asc" ? "ascending" : sort === "desc" ? "descending" : "none"}><button onClick={() => setSort(sort === "asc" ? "desc" : "asc")}>Name {sort === "desc" ? "↓" : sort === "asc" ? "↑" : "↕"}</button></th><th>Username</th><th>URL</th><th>Last updated</th>
+      </tr></thead><tbody>{rows.map(row => <tr key={row.id} data-selected={item?.id === row.id} onClick={() => openEntry(row.id)}>
+        <td onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${row.name}`} checked={checked.includes(row.id)} onChange={() => setChecked(old => old.includes(row.id) ? old.filter(id => id !== row.id) : [...old, row.id])}/></td>
+        <td><button className="vd-entry" onClick={e => {e.stopPropagation(); openEntry(row.id);}} aria-label={`Open ${row.name} details`}><ServiceMark name={row.name} url={row.url}/><span>{row.name}</span></button></td>
+        <td title={preferences.maskUsernames ? undefined : row.username}>{preferences.maskUsernames && row.username ? "••••••" : row.username || "—"}</td><td title={row.url}>{webAddress(row.url)?.hostname || "—"}</td><td>{dateLabel(row.updated)}</td>
+      </tr>)}</tbody></table> : <div className="vd-empty"><Icon name={navigation.find(([label]) => label === view)?.[1] || "vault"}/><h2>{search.trim() ? "No matching logins" : view === "Shared vaults" ? "No shared vaults yet" : view === "Trash" ? "Trash is empty" : view === "Favorites" ? "No favorites yet" : "No logins yet"}</h2>
+        {search.trim() ? <button onClick={() => setSearch("")}>Clear search</button> : view === "Favorites" ? <p>Star a login in its details to find it here.</p> : null}</div>}
+    </main>
+    {item && <Inspector key={view + item.id} item={item} close={() => {setSelected(null); searchRef.current?.focus();}} edit={() => setDialog("edit")} favorite={() => favorite(item)} trash={() => move([item.id], !item.deleted)} copy={copy}/>}
+    {(dialog === "add" || dialog === "edit") && <Editor entry={dialog === "edit" ? item : undefined} save={save} close={() => setDialog(null)}/>}
+    {dialog === "generator" && <Dialog title="Password generator" close={() => setDialog(null)}><Generator /></Dialog>}
+    {dialog === "account" && <Dialog title="Account" close={() => setDialog(null)}>
+      <div className="vd-account-links"><Link href="/login">Log in</Link><Link href="/register">Create account</Link></div>
+    </Dialog>}
+    {dialog === "settings" && <SettingsPanel preferences={preferences} save={savePreferences} close={() => setDialog(null)}/>}
+    <div role="status" className="vd-status">{status}</div>
+  </div>;
+}
