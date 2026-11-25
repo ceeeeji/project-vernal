@@ -1,0 +1,71 @@
+"use client";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { challengeFrom, recall, RegistrationError, remember, submitRegistration, type Challenge } from "../../lib/registration";
+import { RegistrationCaptcha } from "./RegistrationCaptcha";
+import { AuthTour } from "./AuthTour";
+import { Shell } from "./Shell";
+
+export function RegistrationVerification() {
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [now, setNow] = useState(0);
+  const [code, setCode] = useState("");
+  const [token, setToken] = useState("");
+  const [resending, setResending] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const [active, setActive] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    setChallenge(recall()); setNow(Date.now()); setLoaded(true);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const expired = !!challenge && now >= Date.parse(challenge.expires_at);
+  const wait = challenge ? Math.max(0,Math.ceil((Date.parse(challenge.next_resend_at)-now)/1000)) : 0;
+  function replace(value: Challenge) { remember(value); setChallenge(value); setNow(Date.now()); }
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (!challenge || lock.current || (resending ? wait > 0 || !token : expired || !/^\d{6}$/.test(code))) return;
+    lock.current = true; setBusy(true); setMessage("");
+    try {
+      if (resending) {
+        const data = await submitRegistration("resend-registration-otp", { challenge_id: challenge.challenge_id, captcha_token: token });
+        replace(challengeFrom(data)); setCode(""); setResending(false);
+        setMessage(data.message);
+      } else {
+        const data = await submitRegistration("verify-registration", { challenge_id: challenge.challenge_id, otp: code });
+        remember(null); setChallenge(null); setActive(true); setCode(""); setMessage(data.message);
+      }
+    } catch (error) {
+      if (resending && error instanceof RegistrationError && error.retryAfter > 0)
+        replace({ ...challenge, next_resend_at: new Date(Date.now()+error.retryAfter*1000).toISOString() });
+      setMessage(error instanceof RegistrationError ? (Object.values(error.fields)[0] || error.message)
+        : error instanceof Error ? error.message : "The request could not be completed.");
+    } finally {
+      if (resending) { setToken(""); setAttempt(n => n+1); }
+      lock.current = false; setBusy(false);
+    }
+  }
+  return <Shell section="verify"><div className="vn-auth va-layout">
+    <AuthTour />
+    <section className="vn-auth-panel"><h1>{active ? "Account activated" : "Verify your email"}<em>.</em></h1>
+    {active ? <><p role="status">{message}</p><Link className="vn-btn vn-primary" href="/login">Log in</Link></>
+      : challenge ? <><p className="vn-muted">{expired ? "Your code has expired. Request a new one to continue." : "Enter the six-digit code sent to your email."}</p>
+        <form onSubmit={send}>{resending ? <><label>Security check for a new code</label><RegistrationCaptcha key={attempt} onToken={setToken}/></>
+          : <><label htmlFor="verification-code">Verification code</label>
+          <input id="verification-code" placeholder="000000" className="vn-code" inputMode="numeric" autoComplete="one-time-code" value={code}
+            disabled={busy || expired} onChange={e => setCode(e.target.value.replace(/\D/g,"").slice(0,6))}/></>}
+          <div className="vn-auth-actions"><button className="vn-btn vn-primary"
+            disabled={busy || (resending ? !token || wait > 0 : expired || code.length !== 6)}>
+            {busy ? "Please wait…" : resending ? "Send new code" : "Verify email"}</button>
+          <button className="vn-resend" type="button" disabled={busy || (!resending && wait > 0)}
+            onClick={() => { setResending(!resending); setToken(""); setMessage(""); }}>
+            {resending ? "Back to verification" : wait ? `Resend in ${wait}s` : "Resend code"}</button>
+          {resending && wait > 0 && <small>Try again in {wait}s.</small>}
+          <small role="status">{message}</small></div></form></>
+      : loaded && <p>Start registration to receive a verification code. <Link href="/register">Create account</Link></p>}
+    </section></div></Shell>;
+}

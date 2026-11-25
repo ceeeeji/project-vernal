@@ -1,0 +1,10 @@
+# Local Python environment and caches
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Never commit secrets; the example is safe to version
+.env
+.env.*
+!.env.example

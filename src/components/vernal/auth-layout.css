@@ -1,0 +1,46 @@
+.vn .vn-auth.va-layout {
+  grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr);
+  grid-auto-rows: auto;
+  align-items: start;
+  gap: clamp(20px,3vw,46px);
+  padding-block: clamp(20px,4vh,44px);
+}
+.va-tour { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: #081620; }
+.va-layout .vn-auth-panel { min-width: 0; padding: clamp(20px,2.3vw,32px); }
+.va-layout .vn-auth-panel form { flex: initial; margin-top: 18px; }
+.va-layout .vn-auth-actions { margin-top: 0; padding-top: 12px; }
+.va-layout .vn-auth-panel > p { margin-top: 6px; }
+.va-layout .vn-alternate { margin-top: 16px; padding-top: 12px; }
+@media (max-width: 850px) {
+  .vn .vn-auth.va-layout { grid-template-columns: minmax(0,1fr); max-width: 620px; margin-inline: auto; }
+  .va-tour { order: 1; }
+}
+@media (min-width: 851px) {
+  .va-tour { align-self: stretch; position: relative; min-height: 0; background: linear-gradient(150deg,#102733,#081620); }
+}
+
+/* Match the desktop registration frame to the security-and-consent step. */
+@media (min-width:851px) {
+  .va-register .vn-auth-panel { min-height: 618px; }
+  .va-register .vn-auth-panel form { flex: 1; }
+  .va-register .vr-actions { margin-top: auto; }
+}
+.vn .va-deck { display: flex; flex-direction: column; justify-content: center;
+  padding: clamp(18px,2vw,30px); min-width: 0; font-family: inherit;
+  background: radial-gradient(ellipse at 5% 55%,color-mix(in srgb,var(--mint) 11%, transparent),transparent 75%),var(--panel); }
+.va-scenes { display: grid; overflow: hidden; }
+.va-scenes article { grid-area: 1/1; min-width: 0; transition: transform .55s ease,opacity .45s ease; }
+.va-scenes [data-position="0"] { transform: translateX(0); opacity: 1; z-index:1; }
+.va-scenes [data-position="1"] { transform: translateX(100%); opacity: 0; }
+.va-scenes [data-position="2"] { transform: translateX(-100%); opacity: 0; }
+.va-scenes h2 { font-size: clamp(23px,2.1vw,32px); letter-spacing: -.045em; padding-bottom: 18px; }
+.va-scenes .vf-scene { padding: 0; border: 0; background: transparent; min-height: 240px; }
+.va-scenes .vf-window { width: 100%; }
+.va-scenes .vf-specimen, .va-deck button { font-family: inherit; }
+.va-deck nav { display:flex; align-items:center; gap:6px; margin-top:18px; }
+.va-deck nav button { color:var(--muted); background:transparent; border:0; padding:8px 2px; }
+.va-deck nav button span { display:block; width:30px; height:3px; border-radius:3px; background:var(--line); }
+.va-deck nav [aria-pressed="true"] span { background:var(--mint); }
+.va-deck .va-play { margin-left:auto; }
+.vn[data-reduce-motion="true"] .va-scenes article { transition:none; }
+@media (prefers-reduced-motion:reduce) { .va-scenes article { transition:none; } }

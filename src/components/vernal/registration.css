@@ -1,0 +1,33 @@
+.vr-fields { padding: 0; border: 0; min-width: 0; }
+.vr-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.vr-fields select { width: 100%; background: var(--panel); color: var(--ink); font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 7px 0 14px; }
+.vn form .vr-consent { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; }
+.vn .vr-consent input { width: 18px; height: 18px; min-height: 0; flex: none; margin: 0; accent-color: var(--mint); }
+.vr-fields details p { margin-block: 10px; }
+.vr-fields small { display: block; margin-bottom: 12px; }
+@media (max-width: 540px) { .vr-pair { grid-template-columns: 1fr; gap: 0; } }
+
+.va-layout .vr-fields { display: grid; gap: 14px; margin: 0; }
+.va-layout .vr-pair, .va-layout .vr-question { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.va-layout .vr-question { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); }
+.va-layout .vr-fields :is(select,input:not([type="checkbox"]),.vn-password) { margin: 5px 0 0; min-width: 0; min-height: 42px; }
+.va-layout .vr-fields .vn-password input { margin: 0; }
+.va-layout .vr-fields select { text-overflow: ellipsis; }
+.va-layout .vr-fields small { margin: 4px 0 0; }
+.va-layout .vr-fields .vr-consent { margin: 0; line-height: 1.45; align-items: start; }
+.va-layout .vr-consent a { color: var(--mint); text-decoration: underline; }
+.va-layout .vr-actions { grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-top: 18px; }
+.va-layout .vr-actions .vn-primary:only-of-type { grid-column: 1/-1; }
+.va-layout .vr-actions small { grid-column: 1/-1; }
+@media (max-width: 580px) {
+  .va-layout .vr-pair, .va-layout .vr-question { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .va-layout .vr-question + .vr-question { padding-top: 10px; border-top: 1px solid var(--line); }
+}
+.vr-mark { color:#ffaaa5; font-style:normal; }
+.vn[data-theme="light"] .vr-mark { color:#a52a32; }
+.vn .vr-strength[data-strength="Weak"] { color:#ff9b95; }
+.vn .vr-strength[data-strength="Medium"] { color:#ffb46e; }
+.vn .vr-strength[data-strength="Strong"] { color:#85e6a3; }
+.vn[data-theme="light"] .vr-strength[data-strength="Weak"] { color:#ae2d32; }
+.vn[data-theme="light"] .vr-strength[data-strength="Medium"] { color:#954700; }
+.vn[data-theme="light"] .vr-strength[data-strength="Strong"] { color:#166f3b; }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { authConnected, postAuth } from "../../lib/auth-flow";
+import { AuthTour } from "./AuthTour";
 import { Shell } from "./Shell";
 
 export function VerificationPanel({ reason }: { reason: "registration" | "login" }) {
@@ -45,8 +46,8 @@ export function VerificationPanel({ reason }: { reason: "registration" | "login"
   }
 
   return <Shell section="verify">
-    <div className="vn-auth">
-      <div className="vn-art" data-art={registration ? "register" : "login"} aria-hidden="true"><div className="vn-glass" /></div>
+    <div className="vn-auth va-layout">
+      <AuthTour />
       <section className="vn-auth-panel" aria-labelledby="verify-title">
         <h1 id="verify-title">{registration ? "Verify your email" : "Confirm your sign-in"}<em>.</em></h1>
         <p className="vn-muted">{registration ? "Enter your six-digit email code to finish setting up your account." : "Enter your six-digit email code to confirm this sign-in."}</p>

@@ -1,6 +1,11 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# See https://help.github.com/articles/ignoring-files/
+# for more about ignoring files.
 
-# dependencies
+# ==========================================
+# FRONTEND - NEXT.JS
+# ==========================================
+
+# Dependencies
 /node_modules
 /.pnp
 .pnp.*
@@ -10,32 +15,104 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
+# Testing
 /coverage
 
-# next.js
+# Next.js
 /.next/
 /out/
 
-# production
+# Production
 /build
 
-# misc
-.DS_Store
-*.pem
-
-# debug
+# Debug logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
+# Vercel
 .vercel
 
-# typescript
+# TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# ==========================================
+# BACKEND - FASTAPI / PYTHON
+# ==========================================
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Python build artifacts
+/backend/build/
+/backend/dist/
+*.egg-info/
+
+# Testing and development cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ==========================================
+# SECURITY AND ENVIRONMENT VARIABLES
+# ==========================================
+
+# Environment files
+.env
+.env*
+!.env.example
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ==========================================
+# DATABASE AND BACKUPS
+# ==========================================
+
+# Local database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Database backups
+*.dump
+*.backup
+/backend/backups/
+
+# Backup archives
+*.zip
+*.rar
+*.7z
+*.tar.gz
+
+# ==========================================
+# LOGS AND TEMPORARY FILES
+# ==========================================
+
+*.log
+*.tmp
+*.bak
+*.swp
+
+# ==========================================
+# OPERATING SYSTEM FILES
+# ==========================================
+
+.DS_Store
+Thumbs.db
+Desktop.ini
