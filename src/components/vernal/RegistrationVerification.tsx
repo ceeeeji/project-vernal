@@ -32,7 +32,9 @@ export function RegistrationVerification() {
     lock.current = true; setBusy(true); setMessage("");
     try {
       if (resending) {
-        const data = await submitRegistration("resend-registration-otp", { challenge_id: challenge.challenge_id, captcha_token: token });
+        const submissionToken = token;
+        setToken("");
+        const data = await submitRegistration("resend-registration-otp", { challenge_id: challenge.challenge_id, captcha_token: submissionToken });
         replace(challengeFrom(data)); setCode(""); setResending(false);
         setMessage(data.message);
       } else {
@@ -54,7 +56,7 @@ export function RegistrationVerification() {
     <section className="vn-auth-panel"><h1>{active ? "Account activated" : "Verify your email"}<em>.</em></h1>
     {active ? <><p role="status">{message}</p><Link className="vn-btn vn-primary" href="/login">Log in</Link></>
       : challenge ? <><p className="vn-muted">{expired ? "Your code has expired. Request a new one to continue." : "Enter the six-digit code sent to your email."}</p>
-        <form onSubmit={send}>{resending ? <><label>Security check for a new code</label><RegistrationCaptcha key={attempt} onToken={setToken}/></>
+        <form onSubmit={send}>{resending ? <><label>Security check for a new code</label><RegistrationCaptcha action="registration_resend" key={attempt} onToken={setToken}/></>
           : <><label htmlFor="verification-code">Verification code</label>
           <input id="verification-code" placeholder="000000" className="vn-code" inputMode="numeric" autoComplete="one-time-code" value={code}
             disabled={busy || expired} onChange={e => setCode(e.target.value.replace(/\D/g,"").slice(0,6))}/></>}

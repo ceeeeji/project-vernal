@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.anti_bot import is_honeypot_filled, verify_recaptcha_v2
+from app.anti_bot import is_honeypot_filled, verify_captcha
 from app.config import Settings
 from app.csrf import csrf_is_valid, csrf_token, reject_csrf
 from app.database import get_engine
@@ -91,7 +91,7 @@ def _metadata(request: Request) -> dict[str, str | None]:
 class RegistrationRequest(RegistrationCore):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     captcha_token: str | None = Field(default=None, repr=False, max_length=8192,
-                                      description="A fresh Google reCAPTCHA v2 token is required for success; missing or rejected tokens return 400.")
+                                      description="A fresh token from the configured CAPTCHA provider is required; missing or rejected tokens return 400.")
     website: str | None = Field(default=None, description="Hidden field; leave empty.")
 
 
@@ -105,7 +105,7 @@ class RegistrationResendRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     challenge_id: uuid.UUID
     captcha_token: str | None = Field(default=None, repr=False, max_length=8192,
-                                      description="A fresh Google reCAPTCHA v2 token is required for success; missing or rejected tokens return 400.")
+                                      description="A fresh token from the configured CAPTCHA provider is required; missing or rejected tokens return 400.")
 
 
 @router.get("/csrf", responses=CSRF_RESPONSES,
@@ -116,7 +116,7 @@ def get_csrf(response: Response, settings: Settings = Depends(get_settings)):
 
 @router.post("/register", status_code=201, dependencies=[Depends(require_csrf)],
              responses=REGISTER_RESPONSES,
-             description=CSRF_DESCRIPTION + " A successful registration returns 201 and an OTP challenge valid for five minutes. Supply a fresh CAPTCHA token.")
+             description=CSRF_DESCRIPTION + " A successful registration returns 201 and an OTP challenge valid for five minutes. Supply a fresh CAPTCHA token. With Turnstile, widget action must be registration.")
 async def register(
     data: RegistrationRequest,
     request: Request,
@@ -128,7 +128,7 @@ async def register(
     if is_honeypot_filled(data.website):
         response.status_code = 202
         return {"message": "If the details are accepted, check your email."}
-    if not await verify_recaptcha_v2(data.captcha_token, settings=settings):
+    if not await verify_captcha(data.captcha_token, expected_action="registration", settings=settings):
         with db.begin():
             db.add(ActivityLog(event_type="CAPTCHA_FAILED", **_metadata(request), details={"flow": "registration"}))
         raise HTTPException(status_code=400, detail="CAPTCHA verification failed. Please try again.")
@@ -228,14 +228,14 @@ def verify_registration(
 
 @router.post("/resend-registration-otp", dependencies=[Depends(require_csrf)],
              responses=RESEND_RESPONSES,
-             description=CSRF_DESCRIPTION + " Submit the latest challenge ID and a fresh CAPTCHA token. Resends have a 60-second cooldown and a limit of three per 15 minutes, subject to the account-wide send limit.")
+             description=CSRF_DESCRIPTION + " Submit the latest challenge ID and a fresh CAPTCHA token. With Turnstile, widget action must be registration_resend. Resends have a 60-second cooldown and a limit of three per 15 minutes, subject to the account-wide send limit.")
 async def resend_registration_otp(
     data: RegistrationResendRequest,
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
-    if not await verify_recaptcha_v2(data.captcha_token, settings=settings):
+    if not await verify_captcha(data.captcha_token, expected_action="registration_resend", settings=settings):
         with db.begin():
             db.add(ActivityLog(event_type="CAPTCHA_FAILED", **_metadata(request), details={"flow": "registration_resend"}))
         raise HTTPException(status_code=400, detail="CAPTCHA verification failed. Please try again.")

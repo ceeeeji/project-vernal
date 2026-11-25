@@ -56,7 +56,7 @@ def registration_data(**overrides):
             {"question_number": 3, "answer": "Teacher"},
         ],
         "privacy_consent": True,
-        "captcha_token": "fake-recaptcha-response", "website": "",
+        "captcha_token": "fake-captcha-response", "website": "",
     }
     data.update(overrides)
     return data
@@ -92,14 +92,15 @@ def context(monkeypatch):
         ActivityLog.__table__])
     delivered = []
     async def pass_captcha(token, **kwargs):
+        assert kwargs["expected_action"] in {"registration", "registration_resend"}
         return bool(token)
     def fake_send(recipient, purpose, code, expires):
         delivered.append((recipient, purpose, code, expires))
 
-    monkeypatch.setattr(api, "verify_recaptcha_v2", pass_captcha)
+    monkeypatch.setattr(api, "verify_captcha", pass_captcha)
     monkeypatch.setattr(api, "send_otp_email", fake_send)
     settings = Settings(_env_file=None, otp_hmac_key="a"*64, db_password="unit-test",
-                        recaptcha_secret_key="unit-test", recaptcha_allowed_hostnames="localhost")
+                        captcha_provider="turnstile", turnstile_secret_key="unit-test", turnstile_allowed_hostnames="localhost")
 
     def override_db():
         with Session(engine, expire_on_commit=False) as session:
@@ -200,7 +201,7 @@ def test_resend_respects_cooldown_then_supersedes_old_code(context):
     first = client.post("/api/auth/register", json=registration_data(), headers=hdr)
     assert first.status_code == 201, first.text
     payload = {"challenge_id": first.json()["challenge_id"],
-               "captcha_token": "fake-recaptcha-response"}
+               "captcha_token": "fake-captcha-response"}
     assert client.post("/api/auth/resend-registration-otp", json=payload, headers=hdr).status_code == 429
     with Session(engine) as db:
         with db.begin():
@@ -254,7 +255,7 @@ def test_registration_contract_excludes_id_and_address(context):
 def test_captcha_failure_is_logged(context):
     client, engine, delivered, monkeypatch, api = context
     async def fail_captcha(*args, **kwargs): return False
-    monkeypatch.setattr(api, "verify_recaptcha_v2", fail_captcha)
+    monkeypatch.setattr(api, "verify_captcha", fail_captcha)
     result = client.post("/api/auth/register", json=registration_data(), headers=csrf_headers(client))
     assert result.status_code == 400
     assert count_rows(engine, User) == 0
@@ -265,7 +266,7 @@ def test_captcha_failure_is_logged(context):
 def test_honeypot_rejects_silently_without_google(context):
     client, engine, delivered, monkeypatch, api = context
     async def should_not_call(*args, **kwargs): raise AssertionError("Google must not be called")
-    monkeypatch.setattr(api, "verify_recaptcha_v2", should_not_call)
+    monkeypatch.setattr(api, "verify_captcha", should_not_call)
     response = client.post("/api/auth/register", json=registration_data(website="spam"),
                            headers=csrf_headers(client))
     assert response.status_code == 202
@@ -335,7 +336,7 @@ def test_expired_otp_can_be_resubmitted_with_new_captcha(context):
             challenge.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     result = client.post("/api/auth/resend-registration-otp", json={
         "challenge_id": first.json()["challenge_id"],
-        "captcha_token": "fake-recaptcha-response"}, headers=hdr)
+        "captcha_token": "fake-captcha-response"}, headers=hdr)
     assert result.status_code == 200, result.text
     assert len(delivered) == 2
 
@@ -355,7 +356,7 @@ def test_resend_unknown_challenge_is_rejected_without_email(context):
     hdr = csrf_headers(client)
     response = client.post("/api/auth/resend-registration-otp", headers=hdr,
                            json={"challenge_id": str(uuid.uuid4()),
-                                 "captcha_token": "fake-recaptcha-response"})
+                                 "captcha_token": "fake-captcha-response"})
     assert response.status_code == 400
     assert not delivered
 

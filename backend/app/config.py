@@ -1,5 +1,6 @@
 """Configuration is loaded from backend/.env, never hard-coded in source."""
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +20,11 @@ class Settings(BaseSettings):
     recaptcha_secret_key: SecretStr | None = None
     # Comma-separated hostnames, e.g. localhost,vernal.example (no scheme or port).
     recaptcha_allowed_hostnames: str = "localhost"
+
+    # Select exactly one provider. Never fall back automatically after rejection.
+    captcha_provider: Literal["recaptcha", "turnstile"] = "recaptcha"
+    turnstile_secret_key: SecretStr | None = None
+    turnstile_allowed_hostnames: str = "localhost,127.0.0.1"
 
     # Independent secret used to protect low-entropy six-digit OTPs in the DB.
     # Generate: python -c "import secrets; print(secrets.token_hex(32))"

@@ -249,18 +249,24 @@ def verify_otp(
     now: datetime | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
+    manage_transaction: bool = True,
 ) -> OtpVerificationStatus:
     """Atomically consume OTP; 3 wrong entries cancel it forever.
 
     For registration only, mark the account verified. Login session creation
     and reset-grant creation will be added in their respective phases.
+    With manage_transaction=False the caller MUST commit rejected attempts
+    too, and must include successful consumption and its grant/session in
+    the same transaction.
     """
     if purpose not in PURPOSES:
         raise ValueError("unsupported OTP purpose")
     _key_bytes(secret_hex)
     current_time = _aware(now or datetime.now(timezone.utc))
 
-    with db.begin():
+    if not manage_transaction and not db.in_transaction():
+        raise RuntimeError("A caller-managed transaction is required")
+    with (db.begin() if manage_transaction else nullcontext()):
         # Resolve a challenge's account without taking a row lock first.
         # Locking User before OtpChallenge prevents a deadlock with resend,
         # which also locks the user row before touching OTP challenges.
@@ -289,6 +295,7 @@ def verify_otp(
             .where(OtpChallenge.id == challenge_id, OtpChallenge.user_id == user_id,
                    OtpChallenge.purpose == purpose)
             .with_for_update()
+            .execution_options(populate_existing=True)
         ).scalar_one_or_none()
         if challenge is None:
             _record_event(db, "OTP_FAILED", user_id=user_id, purpose=purpose,

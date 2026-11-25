@@ -20,6 +20,7 @@ from app.config import Settings
 def conf(**extra):
     return Settings(
         _env_file=None,
+        captcha_provider="recaptcha",
         recaptcha_secret_key=SecretStr("test-secret-not-real"),
         recaptcha_allowed_hostnames="localhost,vernal.example",
         **extra,

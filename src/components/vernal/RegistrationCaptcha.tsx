@@ -1,56 +1,98 @@
 "use client";
+
 import { useEffect, useRef, useState } from "react";
 
-type CaptchaApi = { render: (el: HTMLElement, options: object) => number; reset: (id: number) => void };
-declare global { interface Window { vernalCaptchaReady?: () => void; grecaptcha?: CaptchaApi } }
-const sitekey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
+type Action = "registration" | "registration_resend";
+type Options = {
+  sitekey: string;
+  action: Action;
+  size: "flexible" | "compact";
+  callback: (token: string) => void;
+  "expired-callback": () => void;
+  "timeout-callback": () => void;
+  "error-callback": () => boolean;
+  "refresh-expired": "auto";
+  "refresh-timeout": "auto";
+  "response-field": false;
+  retry: "never";
+};
 
-let loading: Promise<CaptchaApi> | null = null;
-function loadCaptcha() {
-  if (window.grecaptcha?.render) return Promise.resolve(window.grecaptcha);
+type Turnstile = {
+  render: (container: HTMLElement, options: Options) => string;
+  remove: (widgetId: string) => void;
+};
+
+declare global {
+  interface Window { turnstile?: Turnstile; vernalTurnstileReady?: () => void }
+}
+
+const sitekey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
+let loading: Promise<Turnstile> | undefined;
+
+function loadTurnstile(): Promise<Turnstile> {
   if (loading) return loading;
-  loading = new Promise<CaptchaApi>((resolve, reject) => {
+  if (window.turnstile?.render) return Promise.resolve(window.turnstile);
+  loading = new Promise<Turnstile>((resolve, reject) => {
     const script = document.createElement("script");
-    script.async = true;
-    script.src = "https://www.google.com/recaptcha/api.js?render=explicit&onload=vernalCaptchaReady";
-    const fail = () => {
-      loading = null;
+    function fail() {
+      clearTimeout(timeout);
+      delete window.vernalTurnstileReady;
       script.remove();
-      reject(new Error("The security check could not load. Reload to retry."));
+      loading = undefined;
+      reject(new Error("The security check could not load."));
+    }
+    const timeout = window.setTimeout(fail, 20000);
+    window.vernalTurnstileReady = () => {
+      if (!window.turnstile?.render) { fail(); return; }
+      clearTimeout(timeout);
+      delete window.vernalTurnstileReady;
+      resolve(window.turnstile);
     };
-    window.vernalCaptchaReady = () => {
-      if (window.grecaptcha?.render) resolve(window.grecaptcha);
-      else fail();
-    };
+    script.async = true;
     script.onerror = fail;
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=vernalTurnstileReady";
     document.head.append(script);
   });
   return loading;
 }
 
-export function RegistrationCaptcha({ onToken }: { onToken: (value: string) => void }) {
+export function RegistrationCaptcha({ action, onToken }: { action: Action; onToken: (value: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
+  const [generation, setGeneration] = useState(0);
   const [error, setError] = useState("");
+
   useEffect(() => {
-    if (!sitekey || !box.current) return;
-    const container = document.createElement("div");
-    box.current.append(container);
+    onToken("");
+    const container = box.current;
+    if (!container || !sitekey) return;
+    const publicKey = sitekey;
     let active = true;
-    let reset: (() => void) | undefined;
-    const update = (token: string) => { if (active) onToken(token); };
-    loadCaptcha().then(api => {
+    let failed = false;
+    let cleanup: (() => void) | undefined;
+    function invalidate() { if (active) onToken(""); }
+    function showFailure() {
+      if (!active) return;
+      failed = true;
+      invalidate();
+      setError("The security check could not be completed.");
+    }
+    loadTurnstile().then(api => {
       if (!active) return;
       const id = api.render(container, {
-        sitekey, size: container.clientWidth < 305 ? "compact" : "normal",
-        callback: update, "expired-callback": () => update(""),
-        "error-callback": () => {
-          if (active) { update(""); setError("The security check could not connect. Reload to retry."); }
-        },
+        sitekey: publicKey, action, size: container.clientWidth < 300 ? "compact" : "flexible",
+        callback: token => { if (active && !failed) onToken(token); },
+        "expired-callback": invalidate, "timeout-callback": invalidate,
+        "refresh-expired": "auto", "refresh-timeout": "auto", "response-field": false,
+        retry: "never", "error-callback": () => { showFailure(); return true; },
       });
-      reset = () => api.reset(id);
-    }).catch(() => { if (active) setError("The security check could not load. Reload to retry."); });
-    return () => { active = false; reset?.(); container.remove(); };
-  }, [onToken]);
+      cleanup = () => api.remove(id);
+    }).catch(showFailure);
+    return () => { active = false; cleanup?.(); };
+  }, [action, generation, onToken]);
+
   if (!sitekey) return <p role="alert">The registration security check is unavailable.</p>;
-  return <><div ref={box} />{error && <small role="alert">{error}</small>}</>;
+  return <><div ref={box} />{error && <div><small role="alert">{error}</small>{" "}
+    <button className="vn-resend" type="button" onClick={() => {
+      onToken(""); setError(""); setGeneration(n => n + 1);
+    }}>Retry security check</button></div>}</>;
 }

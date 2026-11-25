@@ -54,10 +54,12 @@ export function RegistrationPanel() {
     showErrors(problems);
     if (Object.keys(problems).length) return;
     if (step < 3) { setStep(step + 1); return; }
+    const submissionToken = token;
+    setToken("");
     lock.current = true;
     setBusy(true);
     try {
-      const reply = await submitRegistration("register", { ...form, ...(suffix ? { name_extension: suffix } : {}), captcha_token: token });
+      const reply = await submitRegistration("register", { ...form, ...(suffix ? { name_extension: suffix } : {}), captcha_token: submissionToken });
       remember(challengeFrom(reply));
       setForm(initialForm);
       router.replace("/verify/registration");
@@ -105,7 +107,7 @@ export function RegistrationPanel() {
       
       <label className="vr-consent"><input id="privacy_consent" type="checkbox" checked={form.privacy_consent} onChange={e => change("privacy_consent",e.target.checked)}/> <span><em className="vr-mark" aria-hidden="true">*</em> I have read the <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Notice</a> and agree to the collection and processing of my personal data in accordance with the Data Privacy Act of 2012 (RA 10173).</span></label>{feedback("privacy_consent")}
       <div hidden><label>Website<input tabIndex={-1} autoComplete="off" name="website" value={form.website} onChange={e => change("website",e.target.value)}/></label></div>
-      <div id="captcha_token" tabIndex={-1}><RegistrationCaptcha key={attempt} onToken={setToken}/>{feedback("captcha_token")}</div></>}
+      <div id="captcha_token" tabIndex={-1}><RegistrationCaptcha action="registration" key={attempt} onToken={setToken}/>{feedback("captcha_token")}</div></>}
     </fieldset><div className="vn-auth-actions vr-actions">
       {message && <small role="alert">{message}</small>}
       <button className="vn-btn vn-primary" disabled={busy}>{step < 3 ? "Continue" : busy ? "Creating account…" : "Create account"}</button>
