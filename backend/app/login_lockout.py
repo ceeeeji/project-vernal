@@ -16,8 +16,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AccountSecurityState, ActivityLog, User
+from app.security_policy import NORMAL_TIMERS, SecurityTimers
 
-_THRESHOLDS = {3: (1, 15), 6: (2, 30), 9: (3, 60)}
+_THRESHOLDS = {3: 1, 6: 2, 9: 3}
 _MAX_INTEGER = 2**31 - 1
 
 
@@ -108,7 +109,8 @@ def _safe_agent(value: str | None) -> str | None:
 def record_account_failure(db: Session, account_id: UUID | None, *,
                            ip_address: str | None = None,
                            user_agent: str | None = None,
-                           now: datetime | None = None) -> LockoutStatus | None:
+                           now: datetime | None = None,
+                           timers: SecurityTimers = NORMAL_TIMERS) -> LockoutStatus | None:
     """Record one actual credential/security-answer failure, not CAPTCHA.
 
     None denotes an unknown account; do not create a state or send an alert.
@@ -128,12 +130,13 @@ def record_account_failure(db: Session, account_id: UUID | None, *,
     count = state.consecutive_failures
     threshold = _THRESHOLDS.get(count)
     # Design decision beyond the explicit 3/6/9 requirements: after tier 3,
-    # each further genuine failure incurs 60 seconds, with no repeat tier email.
+    # each further genuine failure incurs the tier-three duration, with no repeat tier email.
     if threshold is None and count > 9:
-        threshold = (3, 60)
+        threshold = 3
     if threshold is None:
         return _status(db, state, at)
-    tier, seconds = threshold
+    tier = threshold
+    seconds = getattr(timers, f"lockout_tier{tier}_seconds")
     first_reach = tier > state.lockout_tier
     state.lockout_tier = max(tier, state.lockout_tier)
     state.locked_until = at + timedelta(seconds=seconds)

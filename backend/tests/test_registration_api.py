@@ -41,6 +41,9 @@ def sqlite_bigint(element, compiler, **kwargs):
 
 @compiles(CheckConstraint, "sqlite")
 def sqlite_only_checks(element, compiler, **kwargs):
+    # Demo settings use portable CHECKs; do not suppress their enforcement.
+    if element.table.name == "security_demo_config":
+        return compiler.visit_check_constraint(element, **kwargs)
     # PostgreSQL regex CHECK uses '~', which SQLite can't parse.
     return "CHECK (1 = 1)"
 

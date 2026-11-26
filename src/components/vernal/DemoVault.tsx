@@ -1,11 +1,14 @@
 "use client";
 
+import type { VaultSession } from "../../lib/auth-flow";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePreferences } from "./preferences";
 import { SettingsPanel } from "./vault/SettingsPanel";
 import { Generator } from "./vault/Generator";
 import { Icon, ServiceMark } from "./vault/Icons";
+import { PrivateNote } from "./PrivateNote";
 import { Dialog, Editor, Inspector } from "./vault/Panels";
 import { changeEntry, dateLabel, initialEntries, newEntry, visibleEntries, webAddress, type View, type Entry, type Fields } from "./vault/model";
 import "./vernal.css";
@@ -15,14 +18,27 @@ const navigation = [
   ["My vault", "vault"], ["Shared vaults", "shared"], ["Favorites", "star"], ["Recent", "recent"], ["Trash", "trash"],
 ] as const;
 
-export function DemoVault() {
+function currentDialog() { return document.querySelector<HTMLDialogElement>(".vd dialog[open]"); }
+function subscribeDialogs(update: () => void) {
+  const observer = new MutationObserver(update);
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+  return () => observer.disconnect();
+}
+
+type SessionProps = {
+  session: VaultSession; logout: () => void; stay: () => void;
+  pending: boolean; warning: boolean; notice: string;
+};
+
+export function DemoVault({ session, logout, stay, pending, warning, notice }: SessionProps) {
   const [entries, setEntries] = useState(initialEntries);
   const [view, setView] = useState<View>("My vault");
   const [selected, setSelected] = useState<string | null>("github");
   const [checked, setChecked] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"default" | "asc" | "desc">("default");
-  const [dialog, setDialog] = useState<"add" | "edit" | "settings" | "account" | "generator" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "edit" | "settings" | "account" | "generator" | "note" | null>(null);
+  const modalHost = useSyncExternalStore(subscribeDialogs, currentDialog, () => null);
   const { preferences, save: savePreferences, appearance } = usePreferences();
   const [status, setStatus] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -86,12 +102,19 @@ export function DemoVault() {
     setEntries(old => old.map(e => e.id === row.id ? changeEntry(e, { favorite: !e.favorite }, e.favorite ? "Removed from favorites" : "Added to favorites", at) : e));
   }
 
+  const sessionNotice = <div role="status" className="vd-status" data-session-control>
+    {warning && <>Your session is about to expire.{" "}
+      <button className="vd-primary" disabled={pending} onClick={stay}>Stay signed in</button>{" "}</>}
+    {notice}
+  </div>;
+
   return <div className="vn vd" data-inspect={Boolean(item)} data-compact={preferences.compact} data-theme={appearance} data-reduce-motion={preferences.reduceMotion}>
     <div className="vn-ambient" aria-hidden="true"/><a className="vn-skip" href="#vd-main">Skip to vault</a>
     <aside className="vd-rail">
       <Link href="/" className="vn-brand" aria-label="vernal home">vernal</Link>
       <nav aria-label="Vault navigation">{navigation.map(([label, icon]) => <button key={label} aria-current={view === label ? "page" : undefined} onClick={() => navigate(label)}><Icon name={icon}/>{label}</button>)}</nav>
       <div className="vd-rail-footer">
+        <button aria-haspopup="dialog" onClick={() => setDialog("note")}><Icon name="edit"/>Private note</button>
         <button className="vd-settings-trigger" aria-haspopup="dialog" aria-expanded={dialog === "settings"} onClick={() => setDialog("settings")}><Icon name="settings"/>Settings<span aria-hidden="true" className="vs-chevron">›</span></button>
         <button className="vd-account" aria-haspopup="dialog" onClick={() => setDialog("account")}><Icon name="account"/>Account</button>
       </div>
@@ -122,11 +145,18 @@ export function DemoVault() {
     </main>
     {item && <Inspector key={view + item.id} item={item} close={() => {setSelected(null); searchRef.current?.focus();}} edit={() => setDialog("edit")} favorite={() => favorite(item)} trash={() => move([item.id], !item.deleted)} copy={copy}/>}
     {(dialog === "add" || dialog === "edit") && <Editor entry={dialog === "edit" ? item : undefined} save={save} close={() => setDialog(null)}/>}
+    {dialog === "note" && <Dialog title="Private note" close={() => setDialog(null)}><PrivateNote/></Dialog>}
     {dialog === "generator" && <Dialog title="Password generator" close={() => setDialog(null)}><Generator /></Dialog>}
     {dialog === "account" && <Dialog title="Account" close={() => setDialog(null)}>
-      <div className="vd-account-links"><Link href="/login">Log in</Link><Link href="/register">Create account</Link></div>
+      <div className="vd-account-links" data-session-control>
+        <Link href="/forgot-password">Change password</Link>
+        {session.role === "admin" && <><Link href="/admin/monitoring">Security monitoring</Link><Link href="/admin/security-configuration">Security Configuration</Link></>}
+        <p>Username · {session.username}</p><p>Role · {session.role}</p>
+        <button className="vd-primary" disabled={pending} onClick={logout}>Log out</button>
+      </div>
     </Dialog>}
     {dialog === "settings" && <SettingsPanel preferences={preferences} save={savePreferences} close={() => setDialog(null)}/>}
-    <div role="status" className="vd-status">{status}</div>
+    {warning || notice ? (modalHost && dialog ? createPortal(sessionNotice, modalHost) : sessionNotice)
+      : <div role="status" className="vd-status">{status}</div>}
   </div>;
 }

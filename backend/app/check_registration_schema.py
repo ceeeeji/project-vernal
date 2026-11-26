@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import get_engine
 from app.models import Base
 
-EXPECTED = '20261118_03'
+EXPECTED = '20261126_05'
 
 def main():
     try:
@@ -65,7 +65,15 @@ def main():
                             print('  UNIQUE INDEX:', index, 'present=' + str(bool(ix and ix.get('unique'))))
                             if not ix or not ix.get('unique'):
                                 differences += 1
-                print('\nColumn/PK/FK/required-index differences:', differences)
+                trigger = conn.scalar(text("""
+                    SELECT EXISTS (SELECT 1 FROM pg_trigger t
+                    JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+                    WHERE n.nspname=:schema AND c.relname='activity_logs'
+                    AND t.tgname='vernal_activity_log_immutable' AND t.tgenabled IN ('O','A'))
+                    """), {'schema':schema})
+                print('Append-only activity trigger enabled:', bool(trigger))
+                if not trigger: differences += 1
+                print('\nColumn/PK/FK/required-index/trigger-presence differences:', differences)
                 print('Revision matches:', heads == (EXPECTED,))
                 print('Read-only check complete. CHECK/UNIQUE names listed; expressions, defaults, triggers and other indexes not fully compared.')
                 print('\nPostgreSQL logging settings (no row values):')

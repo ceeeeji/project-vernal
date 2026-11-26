@@ -46,8 +46,7 @@ def build_otp_message(
     msg.set_content(
         f"Vernal — {_SUBJECTS[purpose].split(' — ', 1)[-1]}\n\n"
         f"Your one-time verification code is: {code}\n"
-        f"This code expires at {local_expiry:%Y-%m-%d %I:%M %p} Philippine time "
-        "(5 minutes after issue).\n\n"
+        f"This code expires at {local_expiry:%Y-%m-%d %I:%M:%S %p} Philippine time.\n\n"
         "If you did not request this code, ignore this email and consider "
         "changing your password.\n"
     )

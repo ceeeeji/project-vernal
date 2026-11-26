@@ -105,3 +105,44 @@ def deliver_committed_alert(alert: PendingLockoutAlert, *, settings: Settings,
                            details={"reason": "lockout", "tier": alert.tier,
                                     "failed_attempts": alert.failed_attempts}))
     return sent
+
+
+def send_password_changed(recipient, occurred_at, meta, *, settings):
+    """Password changed notification, no password or grant in email."""
+    link = _validate_reset_url(settings.password_reset_url, settings)
+    try:
+        sender = validate_email(settings.smtp_from_address, check_deliverability=False).normalized
+        recipient = validate_email(recipient, check_deliverability=False).normalized
+    except EmailNotValidError:
+        raise AlertMailError('Invalid email configuration') from None
+    if settings.smtp_security not in ('ssl', 'starttls') or not settings.smtp_username or not settings.smtp_password:
+        raise AlertMailError('Encrypted SMTP is required')
+    local = occurred_at.astimezone(ZoneInfo('Asia/Manila'))
+    msg = EmailMessage()
+    msg['From'], msg['To'], msg['Subject'] = sender, recipient, 'Your password was changed'
+    msg.set_content(f'Vernal security alert\n\nYour password was changed.\nDate and time: {local:%Y-%m-%d %I:%M:%S %p} Philippine time\nIP address: {meta["client_ip"]}\nBrowser or device: {meta["user_agent"]}\n\nIf this was not you, reset your password now:\n{link}\n')
+    try:
+        if settings.smtp_security == 'ssl':
+            with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=10, context=ssl.create_default_context()) as smtp:
+                smtp.login(settings.smtp_username, settings.smtp_password.get_secret_value()); smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
+                smtp.ehlo(); smtp.starttls(context=ssl.create_default_context()); smtp.ehlo()
+                smtp.login(settings.smtp_username, settings.smtp_password.get_secret_value()); smtp.send_message(msg)
+    except (smtplib.SMTPException, OSError):
+        raise AlertMailError('Unable to deliver security alert') from None
+
+
+def deliver_password_changed(uid, recipient, occurred_at, meta, *, settings, session_factory):
+    import logging
+    try:
+        try:
+            send_password_changed(recipient, occurred_at, meta, settings=settings)
+            sent=True
+        except AlertMailError:
+            sent=False
+        with session_factory() as db, db.begin():
+            db.add(ActivityLog(event_type='ALERT_EMAIL_SENT' if sent else 'ALERT_EMAIL_FAILED', user_id=uid,
+                ip_address=meta['client_ip'], user_agent=meta['user_agent'], details={'reason':'password_changed'}))
+    except Exception:
+        logging.getLogger('uvicorn.error.vernal').warning('PASSWORD_CHANGED_ALERT_UNAVAILABLE')

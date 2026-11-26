@@ -1,68 +1,99 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { authConnected, postAuth } from "../../lib/auth-flow";
+import { AuthError, errorText, notifySessionChange, postAuth, readLogin, saveLogin, sessionFrom } from "../../lib/auth-flow";
+import { challengeFrom } from "../../lib/registration";
+import { useCountdown } from "../../lib/use-countdown";
+import { RegistrationCaptcha } from "./RegistrationCaptcha";
 import { AuthTour } from "./AuthTour";
 import { Shell } from "./Shell";
 
-export function VerificationPanel({ reason }: { reason: "registration" | "login" }) {
-  const registration = reason === "registration";
-  const [code, setCode] = useState("");
-  const [pending, setPending] = useState<"verify" | "resend" | null>(null);
-  const [message, setMessage] = useState("");
-  const [cooldown, setCooldown] = useState(false);
+const subscribe = () => () => {};
+export function VerificationPanel() {
+  const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
+  return hydrated ? <VerificationForm/> : null;
+}
+function VerificationForm() {
   const router = useRouter();
+  const [challenge, setChallenge] = useState(readLogin);
+  const [code, setCode] = useState("");
+  const [resend, setResend] = useState(false);
+  const [token, setToken] = useState("");
+  const [generation, setGeneration] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const [message, setMessage] = useState("");
+  const lock = useRef(false);
+  const expiresAt = Date.parse(challenge?.expires_at || "") || 0;
+  const resendAt = Date.parse(challenge?.next_resend_at || "") || 0;
+  const remaining = useCountdown(expiresAt);
+  const wait = useCountdown(Math.max(retryAt, resendAt));
+  const blocked = useCountdown(retryAt);
 
-  useEffect(() => {
-    if (!cooldown) return;
-    const timer = window.setTimeout(() => setCooldown(false), 30_000);
-    return () => window.clearTimeout(timer);
-  }, [cooldown]);
+  function replace(value: ReturnType<typeof readLogin>) { saveLogin(value); setChallenge(value); }
 
-  async function request(action: "verify" | "resend") {
-    if (pending || (action === "resend" && cooldown)) return;
-    if (!authConnected) { setMessage("Email verification is currently unavailable."); return; }
-    setPending(action);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const now = Date.now();
+    if (!challenge || lock.current || now >= expiresAt || now < retryAt ||
+        (resend ? !token || now < resendAt : !/^\d{6}$/.test(code))) return;
+    lock.current = true;
+    setBusy(true);
     setMessage("");
     try {
-      const reply = await postAuth(action, action === "verify" ? { code } : {});
-      if (action === "verify" && reply.status === "authenticated") {
-        setCode(""); router.replace("/vault");
-      } else if (action === "resend" && reply.status === "resent") {
-        setCode(""); setCooldown(true); setMessage("A new code is on its way.");
+      if (resend) {
+        setToken("");
+        const result = await postAuth("resend-login-otp", { challenge_id: challenge.challenge_id, captcha_token: token });
+        replace({ ...challengeFrom(result), failures: 0 });
+        setCode(""); setResend(false); setMessage("A new code has been sent. Use the latest email.");
       } else {
-        setMessage("We couldn’t complete that request. Please try again.");
+        sessionFrom(await postAuth("verify-login", { challenge_id: challenge.challenge_id, otp: code }));
+        replace(null); setCode(""); notifySessionChange(); router.replace("/vault");
       }
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Please try again.");
-    } finally { setPending(null); }
+    } catch (err) {
+      if (err instanceof AuthError && err.status === 429) {
+        if (resend && err.retryAt && /requesting another code/i.test(err.message)) {
+          replace({ ...challenge, next_resend_at: new Date(Math.max(resendAt, err.retryAt)).toISOString() });
+        } else setRetryAt(err.retryAt);
+      }
+      if (err instanceof AuthError && err.status === 400 && (!resend || !/captcha/i.test(err.message))) {
+        setCode("");
+        const failures = challenge.failures + 1;
+        if (resend || failures >= 3) replace(null);
+        else replace({ ...challenge, failures });
+      }
+      setMessage(errorText(err));
+    } finally {
+      if (resend) { setToken(""); setGeneration(n => n + 1); }
+      lock.current = false; setBusy(false);
+    }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (/^[0-9]{6}$/.test(code)) void request("verify");
-  }
-
-  return <Shell section="verify">
-    <div className="vn-auth va-layout">
-      <AuthTour />
-      <section className="vn-auth-panel" aria-labelledby="verify-title">
-        <h1 id="verify-title">{registration ? "Verify your email" : "Confirm your sign-in"}<em>.</em></h1>
-        <p className="vn-muted">{registration ? "Enter your six-digit email code to finish setting up your account." : "Enter your six-digit email code to confirm this sign-in."}</p>
-        <form onSubmit={submit}>
-          <label htmlFor="verification-code">Verification code</label>
-          <input className="vn-code" id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required placeholder="000000"
-            value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 6))}/>
-          <div className="vn-auth-actions">
-            <button className="vn-btn vn-primary" disabled={!!pending || code.length !== 6}>{pending === "verify" ? "Verifying…" : "Verify and continue"}</button>
-            <button type="button" className="vn-resend" disabled={!!pending || cooldown} onClick={() => void request("resend")}>{pending === "resend" ? "Sending…" : cooldown ? "Code requested" : "Resend code"}</button>
-            <small role="status" aria-live="polite">{message}</small>
-          </div>
-        </form>
-        <div className="vn-alternate"><Link href={registration ? "/register" : "/login"}>{registration ? "Back to registration" : "Back to login"}</Link></div>
-      </section>
-    </div>
-  </Shell>;
+  return <Shell section="verify"><div className="vn-auth va-layout">
+    <AuthTour />
+    <section className="vn-auth-panel" aria-labelledby="verify-title">
+      <h1 id="verify-title">Confirm your sign-in<em>.</em></h1>
+      {(!challenge || !remaining) ? <p role="status">Sign in again to request a new verification code.</p> :
+        <><p className="vn-muted">Enter the six-digit code sent to your email. It expires in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2,"0")}.</p>
+          <form onSubmit={submit}>
+            {resend ? <><span>Security check for a new code</span><RegistrationCaptcha key={generation} action="login_resend" onToken={setToken}/></> :
+              <><label htmlFor="verification-code">Verification code</label>
+                <input className="vn-code" id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code"
+                  required placeholder="000000" value={code} disabled={busy}
+                  onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0,6))}/></>}
+            <div className="vn-auth-actions">
+              <button className="vn-btn vn-primary" disabled={busy || !!blocked || (resend ? !token || !!wait : code.length !== 6)}>
+                {busy ? "Please wait…" : blocked ? `Try again in ${blocked}s` : resend ? (wait ? `Send in ${wait}s` : "Send new code") : "Verify and continue"}
+              </button>
+              <button type="button" className="vn-resend" disabled={busy || (!resend && !!wait)}
+                onClick={() => { setToken(""); setResend(!resend); setMessage(""); }}>
+                {resend ? "Back to verification" : wait ? `Resend in ${wait}s` : "Resend code"}
+              </button>
+            </div>
+          </form></>}
+      {message && <small role="status">{message}</small>}
+      <div className="vn-alternate"><Link href="/login">Back to login</Link></div>
+    </section></div></Shell>;
 }

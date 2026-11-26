@@ -1,0 +1,27 @@
+.sc-page { max-width: 880px; margin: 0 auto; padding-block: var(--section-pad); display: grid; gap: 18px; }
+.sc-page h1 { font-size: clamp(1.8rem, 4vw, 2.7rem); letter-spacing: -.055em; line-height: 1.08; }
+.sc-card, .sc-session { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: clamp(14px, 3vw, 32px); }
+.sc-card fieldset { padding: 0; margin: 0; border: 0; min-width: 0; display: grid; gap: 14px; }
+.sc-card legend { margin-bottom: 6px; font-size: 1.25rem; font-weight: 650; }
+.sc-toggle { display: flex; justify-content: space-between; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--line); font-weight: 650; }
+.sc-toggle input { appearance: none; width: 44px; height: 25px; margin: 0; border-radius: 20px; background: var(--bg); border: 1px solid var(--muted); cursor: pointer; }
+.sc-toggle input::before { content: ""; display: block; width: 17px; height: 17px; margin: 3px; border-radius: 50%; background: var(--muted); transition: transform .16s; }
+.sc-toggle input:checked { background: var(--mint); }
+.sc-toggle input:checked::before { background: var(--bg); transform: translateX(18px); }
+.sc-card table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sc-card th, .sc-card td { text-align: left; border-bottom: 1px solid var(--line); padding: .55rem .3rem; }
+.sc-card thead { color: var(--muted); font-size: .84rem; }
+.sc-card tbody th { font-weight: 500; }
+.sc-card td input { width: 5.3rem; max-width: 100%; border-radius: 6px; border: 1px solid var(--muted); background: var(--bg); color: var(--ink); padding: .4rem; }
+.sc-card input[aria-invalid="true"] { border-color: #d86655; }
+.sc-card :disabled { cursor: default; }
+.sc-presets, .sc-footer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.sc-help { color: var(--muted); font-size: .84rem; }
+.sc-warning { border-inline-start: 3px solid #c88b28; padding: .6rem .85rem; background: color-mix(in srgb, #c88b28 10%, var(--panel)); }
+.sc-session { position: fixed; bottom: 14px; right: 14px; max-width: calc(100% - 28px); z-index: 4; }
+@media(max-width: 580px) {
+  .sc-card th, .sc-card td { font-size: .82rem; padding-inline: .18rem; }
+  .sc-card td input { width: 4.3rem; }
+}
+@media(prefers-reduced-motion: reduce) { .sc-toggle input::before { transition: none; } }
+.vn[data-reduce-motion="true"] .sc-toggle input::before { transition: none; }

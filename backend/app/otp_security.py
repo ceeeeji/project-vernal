@@ -20,16 +20,17 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Callable, Literal
 
-from sqlalchemy import select
+from sqlalchemy import select, or_, and_
 from sqlalchemy.orm import Session
 
 from app.models import ActivityLog, OtpChallenge, User
+from app.security_policy import NORMAL_TIMERS, SecurityTimers
 
 OtpPurpose = Literal["registration", "login", "password_reset"]
 PURPOSES = frozenset(("registration", "login", "password_reset"))
-OTP_TTL = timedelta(minutes=5)
-OTP_RESEND_COOLDOWN = timedelta(seconds=60)
-OTP_RESEND_WINDOW = timedelta(minutes=15)
+OTP_TTL = timedelta(seconds=NORMAL_TIMERS.otp_expiration_seconds)
+OTP_RESEND_COOLDOWN = timedelta(seconds=NORMAL_TIMERS.otp_resend_cooldown_seconds)
+OTP_RESEND_WINDOW = timedelta(seconds=NORMAL_TIMERS.otp_resend_window_seconds)
 OTP_MAX_RESENDS = 3
 OTP_MAX_TOTAL_SENDS = 4  # Initial send + 3 resends across purposes, per account
 OTP_MAX_FAILED_ATTEMPTS = 3
@@ -104,22 +105,24 @@ def _aware(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def enforce_send_limits(recent_challenges: list[OtpChallenge], *, now: datetime) -> None:
-    """A single cooldown and rolling 15-minute cap per account, all purposes.
+def enforce_send_limits(recent_challenges: list[OtpChallenge], *, now: datetime,
+                        timers: SecurityTimers = NORMAL_TIMERS) -> None:
+    """A single cooldown and rolling cap per account, all purposes.
 
-    `recent_challenges` contains the user's last 15 minutes of sends. Every send
-    creates its own challenge row, so requesting fresh challenges cannot reset
-    the resend counter.
+    Include sends within both the cooldown and rolling window. Every send
+    creates its own challenge row; requesting fresh challenges does not reset counts.
     """
     now = _aware(now)
-    recent = [c for c in recent_challenges if _aware(c.created_at) >= now - OTP_RESEND_WINDOW]
-    if recent:
-        last = max(_aware(c.created_at) for c in recent)
-        if last + OTP_RESEND_COOLDOWN > now:
-            seconds = int((last + OTP_RESEND_COOLDOWN - now).total_seconds() + 0.999999)
+    window = timedelta(seconds=timers.otp_resend_window_seconds)
+    cooldown = timedelta(seconds=timers.otp_resend_cooldown_seconds)
+    recent = [c for c in recent_challenges if _aware(c.created_at) >= now - window]
+    if recent_challenges:
+        last = max(_aware(c.created_at) for c in recent_challenges)
+        if last + cooldown > now:
+            seconds = int((last + cooldown - now).total_seconds() + 0.999999)
             raise OtpIssueError("cooldown", retry_after_seconds=max(1, seconds))
     if len(recent) >= OTP_MAX_TOTAL_SENDS or sum(bool(c.is_resend) for c in recent) >= OTP_MAX_RESENDS:
-        raise OtpIssueError("rate_limited", retry_after_seconds=900)
+        raise OtpIssueError("rate_limited", retry_after_seconds=timers.otp_resend_window_seconds)
 
 
 def _record_event(
@@ -151,6 +154,7 @@ def issue_otp(
     ip_address: str | None = None,
     user_agent: str | None = None,
     manage_transaction: bool = True,
+    timers: SecurityTimers = NORMAL_TIMERS,
 ) -> OtpIssueResult:
     """Create and email a code, canceling earlier active codes.
 
@@ -177,17 +181,23 @@ def issue_otp(
         if (purpose == "registration") != (user.verified_at is None):
             raise OtpIssueError("unavailable")
 
-        recent = db.execute(
+        window = timedelta(seconds=timers.otp_resend_window_seconds)
+        cooldown = timedelta(seconds=timers.otp_resend_cooldown_seconds)
+        candidates = db.execute(
             select(OtpChallenge)
             .where(
                 OtpChallenge.user_id == user_id,
-                OtpChallenge.created_at >= current_time - OTP_RESEND_WINDOW,
+                or_(OtpChallenge.created_at >= current_time - max(window, cooldown),
+                    and_(OtpChallenge.consumed_at.is_(None),
+                         OtpChallenge.superseded_at.is_(None),
+                         OtpChallenge.expires_at > current_time)),
             )
             .order_by(OtpChallenge.created_at.desc(), OtpChallenge.id.desc())
         ).scalars().all()
-        enforce_send_limits(recent, now=current_time)
+        enforce_send_limits(candidates, now=current_time, timers=timers)
+        recent = [c for c in candidates if _aware(c.created_at) >= current_time - window]
 
-        active = [c for c in recent if (
+        active = [c for c in candidates if (
             c.consumed_at is None and c.superseded_at is None
             and _aware(c.expires_at) > current_time
         )]
@@ -196,11 +206,11 @@ def issue_otp(
             raise OtpIssueError("unavailable")
         is_resend = previous_same_purpose
         if is_resend and sum(bool(c.is_resend) for c in recent) >= OTP_MAX_RESENDS:
-            raise OtpIssueError("rate_limited", retry_after_seconds=900)
+            raise OtpIssueError("rate_limited", retry_after_seconds=timers.otp_resend_window_seconds)
 
         challenge_id = uuid.uuid4()
         code = generate_otp()
-        expires_at = current_time + OTP_TTL
+        expires_at = current_time + timedelta(seconds=timers.otp_expiration_seconds)
         digest = otp_digest(
             code=code, challenge_id=challenge_id, user_id=user_id,
             purpose=purpose, secret_hex=secret_hex,
@@ -233,7 +243,7 @@ def issue_otp(
     return OtpIssueResult(
         challenge_id=challenge_id,
         expires_at=expires_at,
-        next_resend_at=current_time + OTP_RESEND_COOLDOWN,
+        next_resend_at=current_time + cooldown,
         resends_remaining_in_window=max(0, OTP_MAX_RESENDS - recent_resends),
     )
 

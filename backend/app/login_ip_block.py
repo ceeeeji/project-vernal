@@ -16,10 +16,11 @@ from sqlalchemy.orm import Session
 
 from app.login_security import CredentialCheck, LoginRequest, record_login_failure
 from app.models import ActivityLog, IpBlock
+from app.security_policy import NORMAL_TIMERS, SecurityTimers
 
 IP_FAILURE_THRESHOLD = 10
-IP_FAILURE_WINDOW = timedelta(minutes=10)
-IP_BLOCK_DURATION = timedelta(minutes=10)
+IP_FAILURE_WINDOW = timedelta(seconds=NORMAL_TIMERS.ip_failure_window_seconds)
+IP_BLOCK_DURATION = timedelta(seconds=NORMAL_TIMERS.ip_block_seconds)
 
 
 class IpPolicyError(RuntimeError):
@@ -112,13 +113,17 @@ def lock_and_check_ip(db: Session, client_ip: str | None, *,
 def record_ip_login_failure(db: Session, data: LoginRequest, *,
                             result: CredentialCheck, client_ip: str | None,
                             user_agent: str | None = None,
-                            now: datetime | None = None) -> IpBlockStatus:
+                            now: datetime | None = None,
+                            timers: SecurityTimers = NORMAL_TIMERS,
+                            flow: str = "login") -> IpBlockStatus:
     """Record one genuine rejected credential check and enforce the IP limit.
 
     Caller must already hold this IP lock from lock_and_check_ip and must not
     separately call record_login_failure for this same attempt. Recheck the
     block under the same transaction lock; leave commit/rollback to caller.
-    Do not call for CAPTCHA/CSRF/OTP failures or attempts rejected by a lock.
+    Do not call for CAPTCHA/CSRF/OTP failures or requests rejected without
+    a credential check. Wrong credentials during account lockout still count
+    toward the IP threshold, without changing the account lockout.
     Unknown accounts count exactly like wrong passwords for the IP rule.
     """
     if not isinstance(result, CredentialCheck) or result.accepted:
@@ -130,24 +135,31 @@ def record_ip_login_failure(db: Session, data: LoginRequest, *,
     if active.blocked:
         return active
     agent = ''.join(c if c.isprintable() else ' ' for c in user_agent[:1024]) if user_agent else None
-    record_login_failure(db, data, result=result, ip_address=ip,
-                         user_agent=agent, occurred_at=at)
+    if flow == 'password_reset':
+        db.add(ActivityLog(event_type='RESET_ANSWER_FAILED', username_typed=data.username,
+                           user_id=result.account_id, ip_address=ip, user_agent=agent,
+                           created_at=at, details={'flow': flow}))
+    elif flow == 'login':
+        record_login_failure(db, data, result=result, ip_address=ip,
+                             user_agent=agent, occurred_at=at)
+    else:
+        raise ValueError('Unsupported failure flow')
     # Flush the failure before the count, even with autoflush disabled.
     db.flush()
-    start = at - IP_FAILURE_WINDOW
+    start = at - timedelta(seconds=timers.ip_failure_window_seconds)
     count = db.scalar(select(func.count(ActivityLog.id)).where(
         ActivityLog.ip_address == ip,
-        ActivityLog.event_type == 'LOGIN_FAILED',
+        ActivityLog.event_type.in_(('LOGIN_FAILED','RESET_ANSWER_FAILED')),
         ActivityLog.created_at > start,
         ActivityLog.created_at <= at,
     )) or 0
     if count < IP_FAILURE_THRESHOLD:
         return IpBlockStatus()
-    db.add(IpBlock(ip_address=ip, blocked_until=at + IP_BLOCK_DURATION,
+    db.add(IpBlock(ip_address=ip, blocked_until=at + timedelta(seconds=timers.ip_block_seconds),
                    failure_count=count, window_started_at=start, created_at=at))
     db.add(ActivityLog(event_type='IP_BLOCKED', ip_address=ip,
                        user_agent=agent, created_at=at,
-                       details={'failure_count': count, 'window_seconds': 600,
-                                'block_seconds': 600}))
+                       details={'failure_count': count, 'window_seconds': timers.ip_failure_window_seconds,
+                                'block_seconds': timers.ip_block_seconds}))
     db.flush()
-    return IpBlockStatus(int(IP_BLOCK_DURATION.total_seconds()), newly_blocked=True)
+    return IpBlockStatus(timers.ip_block_seconds, newly_blocked=True)

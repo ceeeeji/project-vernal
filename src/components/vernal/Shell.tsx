@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { usePreferences } from "./preferences";
 import "./vernal.css";
 
-type Section = "home" | "login" | "register" | "vault" | "verify" | "recovery";
+type Section = "admin" | "home" | "login" | "register" | "vault" | "verify" | "recovery";
 
 export function Shell({ section, children }: { section: Section; children: ReactNode }) {
   const { preferences, appearance } = usePreferences();
@@ -18,8 +18,8 @@ export function Shell({ section, children }: { section: Section; children: React
           <Link className="vn-brand" href="/" aria-label="vernal home" aria-current={section === "home" ? "page" : undefined}>vernal</Link>
           <nav aria-label="Main navigation">
             <Link href="/vault" aria-current={section === "vault" ? "page" : undefined}>Vault</Link>
-            <Link href="/login" aria-current={section === "login" ? "page" : undefined}>Log in</Link>
-            <Link className="vn-nav-cta" href="/register" aria-current={section === "register" ? "page" : undefined}>Create account</Link>
+            {section !== "admin" && <><Link href="/login" aria-current={section === "login" ? "page" : undefined}>Log in</Link>
+            <Link className="vn-nav-cta" href="/register" aria-current={section === "register" ? "page" : undefined}>Create account</Link></>}
           </nav>
         </div>
       </header>

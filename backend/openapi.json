@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Vernal Security API",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/health": {
@@ -30,13 +30,24 @@
           "registration"
         ],
         "summary": "Get Csrf",
+        "description": "Issue a CSRF token and a matching HttpOnly signature cookie, valid for one hour. A new token replaces the previous cookie.",
         "operationId": "get_csrf_api_auth_csrf_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Token and matching signature cookie issued.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "vernal_csrf_sig; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=3600; Secure outside development.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfResponse"
+                }
               }
             }
           }
@@ -49,6 +60,7 @@
           "registration"
         ],
         "summary": "Register",
+        "description": "First GET /api/auth/csrf. Send the returned token in X-CSRF-Token and the matching vernal_csrf_sig cookie with this request. Missing or invalid CSRF credentials return 403, not 422. Use credentials: 'include' in browser fetch. A successful registration returns 201 and an OTP challenge valid for five minutes in normal mode; use the returned timestamps in all modes. Supply a fresh CAPTCHA token. With Turnstile, widget action must be registration.",
         "operationId": "register_api_auth_register_post",
         "parameters": [
           {
@@ -80,19 +92,91 @@
         },
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Pending account created and OTP sent; not activated yet.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationCreatedResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Generic acknowledgement only. No verification challenge returned; do not treat as account creation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CAPTCHA rejected or verification unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate identifier. Detail can be a field/message object or a generic string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateRegistrationResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "OTP issuance rate limited.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected database integrity failure; no database details disclosed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verification service not configured or email delivery failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing, invalid or expired CSRF token/cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Input validation failed. Returns loc, msg and type only; model-level errors may have loc=['body'].",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SafeValidationResponse"
                 }
               }
             }
@@ -106,6 +190,7 @@
           "registration"
         ],
         "summary": "Verify Registration",
+        "description": "First GET /api/auth/csrf. Send the returned token in X-CSRF-Token and the matching vernal_csrf_sig cookie with this request. Missing or invalid CSRF credentials return 403, not 422. Use credentials: 'include' in browser fetch. Submit the current challenge ID and six-digit code. Three wrong attempts invalidate the code. Successful verification does not log the user in.",
         "operationId": "verify_registration_api_auth_verify_registration_post",
         "parameters": [
           {
@@ -137,19 +222,51 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Account verified; no login session or access token issued.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired, superseded, unknown or used code/challenge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verification service not configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing, invalid or expired CSRF token/cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Input validation failed. Returns loc, msg and type only; model-level errors may have loc=['body'].",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SafeValidationResponse"
                 }
               }
             }
@@ -163,6 +280,7 @@
           "registration"
         ],
         "summary": "Resend Registration Otp",
+        "description": "First GET /api/auth/csrf. Send the returned token in X-CSRF-Token and the matching vernal_csrf_sig cookie with this request. Missing or invalid CSRF credentials return 403, not 422. Use credentials: 'include' in browser fetch. Submit the latest challenge ID and a fresh CAPTCHA token. With Turnstile, widget action must be registration_resend. Normal mode has a 60-second cooldown and a limit of three per 15 minutes; use returned timestamps and Retry-After for the effective policy.",
         "operationId": "resend_registration_otp_api_auth_resend_registration_otp_post",
         "parameters": [
           {
@@ -194,10 +312,1846 @@
         },
         "responses": {
           "200": {
+            "description": "New OTP sent; replace the previous challenge ID and timestamps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CAPTCHA rejected, verification request unavailable, or OTP issuance refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Resend cooldown or rate limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait, when supplied by the OTP service.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verification service not configured or email delivery failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing, invalid or expired CSRF token/cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed. Returns loc, msg and type only; model-level errors may have loc=['body'].",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "login and sessions"
+        ],
+        "summary": "Login",
+        "description": "First GET /api/auth/csrf. Send the returned token in X-CSRF-Token and the matching vernal_csrf_sig cookie with this request. Missing or invalid CSRF credentials return 403, not 422. Use credentials: 'include' in browser fetch. Turnstile action login. Correct password only issues an OTP challenge; no session yet. Use the returned timestamps, which follow the effective security policy. Unknown, incorrect, unverified and locked accounts use a generic 401. Show recovery after two generic failures locally; do not use client counters for enforcement.",
+        "operationId": "login_api_auth_login_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationCreatedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/resend-login-otp": {
+      "post": {
+        "tags": [
+          "login and sessions"
+        ],
+        "summary": "Resend",
+        "description": "First GET /api/auth/csrf. Send the returned token in X-CSRF-Token and the matching vernal_csrf_sig cookie with this request. Missing or invalid CSRF credentials return 403, not 422. Use credentials: 'include' in browser fetch. Fresh Turnstile action login_resend. Replace the challenge ID after success. Expired/exhausted challenges require login again.",
+        "operationId": "resend_api_auth_resend_login_otp_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginResendRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/verify-login": {
+      "post": {
+        "tags": [
+          "login and sessions"
+        ],
+        "summary": "Verify",
+        "description": "First GET /api/auth/csrf. Send the returned token in X-CSRF-Token and the matching vernal_csrf_sig cookie with this request. Missing or invalid CSRF credentials return 403, not 422. Use credentials: 'include' in browser fetch. Verify OTP and create session atomically. Never returns the session token in JSON.",
+        "operationId": "verify_api_auth_verify_login_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OTP verified; session set only in HttpOnly cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCompletedResponse"
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "vernal_session; HttpOnly; SameSite=Lax; Path=/api; Secure outside development."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "login and sessions"
+        ],
+        "summary": "Me",
+        "description": "Read current authenticated username, database role and idle deadline. Passive; never extends timeout.",
+        "operationId": "me_api_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait, if supplied.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/session-csrf": {
+      "get": {
+        "tags": [
+          "login and sessions"
+        ],
+        "summary": "Session Csrf",
+        "description": "Issue session-bound CSRF token and signature cookie for authenticated POSTs. Passive; does not extend session.",
+        "operationId": "session_csrf_api_auth_session_csrf_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait, if supplied.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/session/activity": {
+      "post": {
+        "tags": [
+          "login and sessions"
+        ],
+        "summary": "Activity",
+        "description": "Requires the HttpOnly vernal_session cookie. Use credentials: include. For POSTs, first GET /api/auth/session-csrf and send its token in X-CSRF-Token with the matching session CSRF cookie. Pre-login CSRF does not authorize session writes. Call only for intentional user activity, not polling or background timers. The current policy sets the next deadline; an expired session cannot be revived.",
+        "operationId": "activity_api_auth_session_activity_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "login and sessions"
+        ],
+        "summary": "Logout",
+        "description": "Requires the HttpOnly vernal_session cookie. Use credentials: include. For POSTs, first GET /api/auth/session-csrf and send its token in X-CSRF-Token with the matching session CSRF cookie. Pre-login CSRF does not authorize session writes. Revoke server session and clear cookies; repeat logout may require obtaining a new session.",
+        "operationId": "logout_api_auth_logout_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/security-demo": {
+      "get": {
+        "tags": [
+          "admin security configuration"
+        ],
+        "summary": "Get Demo Config",
+        "description": "Administrator-only, development-only stored policy. Passive; does not extend session. Returns effective durations; existing absolute deadlines are preserved.",
+        "operationId": "get_demo_config_api_admin_security_demo_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityPolicySnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access, development permission or session CSRF required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin security configuration"
+        ],
+        "summary": "Put Demo Config",
+        "description": "Requires administrator session cookie and session-bound X-CSRF-Token from GET /api/auth/session-csrf, with matching signature cookie. Full replacement of enabled and all nine demo timers (1–3600 integer seconds). Changes and audit event commit atomically. New OTPs, lockouts, IP bans and session activity use the updated durations. Existing absolute deadlines are preserved; rolling windows use the current policy.",
+        "operationId": "put_demo_config_api_admin_security_demo_put",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoConfigUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityPolicySnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator access, development permission or session CSRF required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/forgot-password": {
+      "post": {
+        "tags": [
+          "password recovery"
+        ],
+        "summary": "Start",
+        "description": "Fresh CAPTCHA action password_reset. Returns three questions for either a real or simulated account. One-use five-minute recovery ID.",
+        "operationId": "start_api_auth_forgot_password_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Start"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/recovery/answer": {
+      "post": {
+        "tags": [
+          "password recovery"
+        ],
+        "summary": "Answer",
+        "description": "Answer one registered question; recovery ID is single-use. Wrong answers share account and IP lockouts. Correct answer sends reset OTP.",
+        "operationId": "answer_api_auth_recovery_answer_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationCreatedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/recovery/resend": {
+      "post": {
+        "tags": [
+          "password recovery"
+        ],
+        "summary": "Resend",
+        "description": "Fresh CAPTCHA action password_reset_resend. Returns replacement challenge and deadlines.",
+        "operationId": "resend_api_auth_recovery_resend_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Resend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationCreatedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/recovery/verify": {
+      "post": {
+        "tags": [
+          "password recovery"
+        ],
+        "summary": "Verify",
+        "description": "Consumes password-reset OTP and sets a five-minute HttpOnly vernal_reset grant cookie; no login session.",
+        "operationId": "verify_api_auth_recovery_verify_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OTP"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantVerified"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/recovery/status": {
+      "get": {
+        "tags": [
+          "password recovery"
+        ],
+        "summary": "Status",
+        "description": "Gate the Change Password page using the reset grant cookie. No grant or expired/used grant returns 401.",
+        "operationId": "status_api_auth_recovery_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait, if supplied.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/recovery/change-password": {
+      "post": {
+        "tags": [
+          "password recovery"
+        ],
+        "summary": "Change",
+        "description": "Requires reset grant cookie and pre-login CSRF. Enforces password history, revokes all existing sessions, consumes grant, sends notification.",
+        "operationId": "change_api_auth_recovery_change_password_post",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPassword"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CAPTCHA or verification request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic authentication failure or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "IP restriction or OTP rate limit.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds to wait, if supplied."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed; submitted values omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeValidationResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authentication service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/monitoring": {
+      "get": {
+        "tags": [
+          "security monitoring"
+        ],
+        "summary": "Monitoring",
+        "description": "Admin only. Passive read, 60-second UI refresh. Each request audits access. Treat all returned strings as text, never HTML.",
+        "operationId": "monitoring_api_admin_monitoring_get",
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "event_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 50
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Type"
+            }
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "name": "ip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 45
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ip"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vault/note": {
+      "get": {
+        "tags": [
+          "private encrypted vault note"
+        ],
+        "summary": "Read",
+        "operationId": "read_api_vault_note_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteResult"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "private encrypted vault note"
+        ],
+        "summary": "Write",
+        "operationId": "write_api_vault_note_put",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Note"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteResult"
+                }
               }
             }
           },
@@ -217,6 +2171,391 @@
   },
   "components": {
     "schemas": {
+      "AuthErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "AuthErrorResponse"
+      },
+      "CsrfResponse": {
+        "properties": {
+          "csrf_token": {
+            "type": "string",
+            "title": "Csrf Token",
+            "description": "Send in X-CSRF-Token with the matching HttpOnly cookie."
+          }
+        },
+        "type": "object",
+        "required": [
+          "csrf_token"
+        ],
+        "title": "CsrfResponse"
+      },
+      "Dashboard": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "failed_logins_per_hour": {
+            "items": {
+              "$ref": "#/components/schemas/Hour"
+            },
+            "type": "array",
+            "title": "Failed Logins Per Hour"
+          },
+          "top_ips": {
+            "items": {
+              "$ref": "#/components/schemas/TopIP"
+            },
+            "type": "array",
+            "title": "Top Ips"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "recent_events": {
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "type": "array",
+            "title": "Recent Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "summary",
+          "failed_logins_per_hour",
+          "top_ips",
+          "flags",
+          "recent_events"
+        ],
+        "title": "Dashboard"
+      },
+      "DemoConfigUpdate": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "demo_timers": {
+            "$ref": "#/components/schemas/DemoTimerUpdate"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "demo_timers"
+        ],
+        "title": "DemoConfigUpdate"
+      },
+      "DemoTimerUpdate": {
+        "properties": {
+          "otp_expiration_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Otp Expiration Seconds"
+          },
+          "otp_resend_cooldown_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Otp Resend Cooldown Seconds"
+          },
+          "otp_resend_window_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Otp Resend Window Seconds"
+          },
+          "lockout_tier1_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lockout Tier1 Seconds"
+          },
+          "lockout_tier2_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lockout Tier2 Seconds"
+          },
+          "lockout_tier3_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lockout Tier3 Seconds"
+          },
+          "ip_failure_window_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Ip Failure Window Seconds"
+          },
+          "ip_block_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Ip Block Seconds"
+          },
+          "session_idle_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Session Idle Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "otp_expiration_seconds",
+          "otp_resend_cooldown_seconds",
+          "otp_resend_window_seconds",
+          "lockout_tier1_seconds",
+          "lockout_tier2_seconds",
+          "lockout_tier3_seconds",
+          "ip_failure_window_seconds",
+          "ip_block_seconds",
+          "session_idle_seconds"
+        ],
+        "title": "DemoTimerUpdate",
+        "description": "Full replacement: no implicit timer resets."
+      },
+      "DuplicateFieldDetail": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "username",
+              "email"
+            ],
+            "title": "Field"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "message"
+        ],
+        "title": "DuplicateFieldDetail"
+      },
+      "DuplicateRegistrationResponse": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/DuplicateFieldDetail"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "DuplicateRegistrationResponse"
+      },
+      "Event": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "username_typed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username Typed"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "username_typed",
+          "username",
+          "user_id",
+          "ip_address",
+          "user_agent",
+          "details",
+          "created_at"
+        ],
+        "title": "Event"
+      },
+      "Flag": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "pattern": {
+            "type": "string",
+            "title": "Pattern"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "flag_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Flag Date"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "pattern",
+          "target",
+          "severity",
+          "details",
+          "flag_date",
+          "created_at"
+        ],
+        "title": "Flag"
+      },
+      "GrantStatus": {
+        "properties": {
+          "authorized": {
+            "type": "boolean",
+            "title": "Authorized"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authorized",
+          "expires_at"
+        ],
+        "title": "GrantStatus"
+      },
+      "GrantVerified": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "expires_at"
+        ],
+        "title": "GrantVerified"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -230,50 +2569,71 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "RegistrationRequest": {
+      "Hour": {
         "properties": {
-          "first_name": {
+          "start": {
             "type": "string",
-            "title": "First Name"
+            "format": "date-time",
+            "title": "Start"
           },
-          "family_name": {
-            "type": "string",
-            "title": "Family Name"
-          },
-          "birthdate": {
-            "type": "string",
-            "format": "date",
-            "title": "Birthdate"
-          },
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
+          "failures": {
+            "type": "integer",
+            "title": "Failures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "failures"
+        ],
+        "title": "Hour"
+      },
+      "LoginCompletedResponse": {
+        "properties": {
           "username": {
             "type": "string",
             "title": "Username"
           },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "title": "Role"
+          },
+          "idle_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Idle Expires At"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "role",
+          "idle_expires_at",
+          "message"
+        ],
+        "title": "LoginCompletedResponse"
+      },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Username",
+            "description": "Username as typed; matching is case-insensitive."
+          },
           "password": {
             "type": "string",
-            "title": "Password"
-          },
-          "password_confirmation": {
-            "type": "string",
-            "title": "Password Confirmation"
-          },
-          "security_questions": {
-            "items": {
-              "$ref": "#/components/schemas/SelectedQuestion"
-            },
-            "type": "array",
-            "maxItems": 3,
-            "minItems": 3,
-            "title": "Security Questions"
-          },
-          "privacy_consent": {
-            "type": "boolean",
-            "title": "Privacy Consent"
+            "maxLength": 64,
+            "title": "Password",
+            "description": "Exact password; never trim or lowercase."
           },
           "captcha_token": {
             "anyOf": [
@@ -285,7 +2645,344 @@
                 "type": "null"
               }
             ],
-            "title": "Captcha Token"
+            "title": "Captcha Token",
+            "description": "Fresh CAPTCHA token; Turnstile action is login."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest"
+      },
+      "LoginResendRequest": {
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Challenge Id"
+          },
+          "captcha_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captcha Token",
+            "description": "Fresh CAPTCHA token; Turnstile action login_resend."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "challenge_id"
+        ],
+        "title": "LoginResendRequest"
+      },
+      "LoginVerifyRequest": {
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Challenge Id"
+          },
+          "otp": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Otp",
+            "description": "Six-digit code as a string; preserve leading zeroes."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "otp"
+        ],
+        "title": "LoginVerifyRequest"
+      },
+      "MessageResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "MessageResponse"
+      },
+      "NewPassword": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Password"
+          },
+          "password_confirmation": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Password Confirmation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password",
+          "password_confirmation"
+        ],
+        "title": "NewPassword"
+      },
+      "Note": {
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "note"
+        ],
+        "title": "Note"
+      },
+      "NoteResult": {
+        "properties": {
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note",
+          "updated_at"
+        ],
+        "title": "NoteResult"
+      },
+      "OTP": {
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Challenge Id"
+          },
+          "otp": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Otp"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "otp"
+        ],
+        "title": "OTP"
+      },
+      "Question": {
+        "properties": {
+          "recovery_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Recovery Id"
+          },
+          "question_number": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Question Number"
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Answer"
+          },
+          "answer_confirmation": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Answer Confirmation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recovery_id",
+          "question_number",
+          "answer",
+          "answer_confirmation"
+        ],
+        "title": "Question"
+      },
+      "QuestionOption": {
+        "properties": {
+          "question_number": {
+            "type": "integer",
+            "title": "Question Number"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_number",
+          "question"
+        ],
+        "title": "QuestionOption"
+      },
+      "RecoveryStarted": {
+        "properties": {
+          "recovery_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Recovery Id"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionOption"
+            },
+            "type": "array",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recovery_id",
+          "expires_at",
+          "questions"
+        ],
+        "title": "RecoveryStarted"
+      },
+      "RegistrationCreatedResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Challenge Id",
+            "description": "Opaque verification challenge, not an account ID."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "OTP expiration timestamp (UTC)."
+          },
+          "next_resend_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Next Resend At",
+            "description": "Earliest resend timestamp (UTC)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "challenge_id",
+          "expires_at",
+          "next_resend_at"
+        ],
+        "title": "RegistrationCreatedResponse"
+      },
+      "RegistrationRequest": {
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "title": "First Name",
+            "description": "2–50 letters and single spaces; capitalize only the first letter of each word; no all-caps name, surrounding spaces or three consecutive identical letters."
+          },
+          "family_name": {
+            "type": "string",
+            "title": "Family Name",
+            "description": "Same validation as first_name."
+          },
+          "birthdate": {
+            "type": "string",
+            "format": "date",
+            "title": "Birthdate",
+            "description": "YYYY-MM-DD; age must be at least 18 in Asia/Manila. Do not submit age separately."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email",
+            "description": "Valid email, at most 100 characters after normalization; lowercased by backend."
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "description": "6–20 ASCII letters/digits, starting with a letter; lowercased by backend."
+          },
+          "password": {
+            "type": "string",
+            "title": "Password",
+            "description": "8–64 characters; must be Medium or Strong: at least three of lowercase, uppercase, digits and special characters, or at least 12 characters and two categories."
+          },
+          "password_confirmation": {
+            "type": "string",
+            "title": "Password Confirmation",
+            "description": "Must exactly match password."
+          },
+          "security_questions": {
+            "items": {
+              "$ref": "#/components/schemas/SelectedQuestion"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Security Questions",
+            "description": "Select exactly three distinct question numbers from the bank."
+          },
+          "privacy_consent": {
+            "type": "boolean",
+            "title": "Privacy Consent",
+            "description": "Must be true."
+          },
+          "captcha_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captcha Token",
+            "description": "A fresh token from the configured CAPTCHA provider is required; missing or rejected tokens return 400."
           },
           "website": {
             "anyOf": [
@@ -296,7 +2993,8 @@
                 "type": "null"
               }
             ],
-            "title": "Website"
+            "title": "Website",
+            "description": "Hidden field; leave empty."
           }
         },
         "additionalProperties": false,
@@ -331,7 +3029,8 @@
                 "type": "null"
               }
             ],
-            "title": "Captcha Token"
+            "title": "Captcha Token",
+            "description": "A fresh token from the configured CAPTCHA provider is required; missing or rejected tokens return 400."
           }
         },
         "additionalProperties": false,
@@ -340,6 +3039,48 @@
           "challenge_id"
         ],
         "title": "RegistrationResendRequest"
+      },
+      "RegistrationResentResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Challenge Id",
+            "description": "New challenge ID. Replace the previous ID after every successful resend."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "OTP expiration timestamp (UTC)."
+          },
+          "next_resend_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Next Resend At",
+            "description": "Earliest resend timestamp (UTC)."
+          },
+          "resends_remaining_in_window": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Resends Remaining In Window",
+            "description": "Remaining resends in the current rate-limit window."
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "challenge_id",
+          "expires_at",
+          "next_resend_at",
+          "resends_remaining_in_window"
+        ],
+        "title": "RegistrationResentResponse"
       },
       "RegistrationVerifyRequest": {
         "properties": {
@@ -351,7 +3092,8 @@
           "otp": {
             "type": "string",
             "maxLength": 32,
-            "title": "Otp"
+            "title": "Otp",
+            "description": "Six-digit email code as a string, including any leading zero."
           }
         },
         "additionalProperties": false,
@@ -362,15 +3104,190 @@
         ],
         "title": "RegistrationVerifyRequest"
       },
+      "Resend": {
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Challenge Id"
+          },
+          "captcha_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captcha Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "challenge_id"
+        ],
+        "title": "Resend"
+      },
+      "SafeValidationIssue": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Loc"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Msg"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "SafeValidationIssue"
+      },
+      "SafeValidationResponse": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/SafeValidationIssue"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "SafeValidationResponse"
+      },
+      "SecurityPolicySnapshot": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "timers": {
+            "$ref": "#/components/schemas/SecurityTimers"
+          },
+          "demo_timers": {
+            "$ref": "#/components/schemas/SecurityTimers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "available",
+          "enabled",
+          "timers",
+          "demo_timers"
+        ],
+        "title": "SecurityPolicySnapshot"
+      },
+      "SecurityTimers": {
+        "properties": {
+          "otp_expiration_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Otp Expiration Seconds",
+            "default": 300
+          },
+          "otp_resend_cooldown_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Otp Resend Cooldown Seconds",
+            "default": 60
+          },
+          "otp_resend_window_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Otp Resend Window Seconds",
+            "default": 900
+          },
+          "lockout_tier1_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lockout Tier1 Seconds",
+            "default": 15
+          },
+          "lockout_tier2_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lockout Tier2 Seconds",
+            "default": 30
+          },
+          "lockout_tier3_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Lockout Tier3 Seconds",
+            "default": 60
+          },
+          "ip_failure_window_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Ip Failure Window Seconds",
+            "default": 600
+          },
+          "ip_block_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Ip Block Seconds",
+            "default": 600
+          },
+          "session_idle_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Session Idle Seconds",
+            "default": 900
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SecurityTimers"
+      },
       "SelectedQuestion": {
         "properties": {
           "question_number": {
             "type": "integer",
-            "title": "Question Number"
+            "title": "Question Number",
+            "description": "Choose one question: 1: What was the name of your first pet?; 2: Who was your best friend in elementary school?; 3: Who was your favorite teacher in high school?; 4: What is your mother's maiden first name?; 5: What street did you live on in Grade 1?; 6: What was the first song you learned by heart?; 7: What was the name of your elementary school?; 8: What dish did you cook for the first time?"
           },
           "answer": {
             "type": "string",
-            "title": "Answer"
+            "title": "Answer",
+            "description": "2–50 letters and single spaces only; no surrounding spaces."
           }
         },
         "type": "object",
@@ -379,6 +3296,127 @@
           "answer"
         ],
         "title": "SelectedQuestion"
+      },
+      "SessionResponse": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "title": "Role"
+          },
+          "idle_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Idle Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "role",
+          "idle_expires_at"
+        ],
+        "title": "SessionResponse"
+      },
+      "Start": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Username"
+          },
+          "captcha_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captcha Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "title": "Start"
+      },
+      "Summary": {
+        "properties": {
+          "successful_logins": {
+            "type": "integer",
+            "title": "Successful Logins"
+          },
+          "failed_logins": {
+            "type": "integer",
+            "title": "Failed Logins"
+          },
+          "accounts_locked_now": {
+            "type": "integer",
+            "title": "Accounts Locked Now"
+          },
+          "ips_blocked_now": {
+            "type": "integer",
+            "title": "Ips Blocked Now"
+          },
+          "otps_sent": {
+            "type": "integer",
+            "title": "Otps Sent"
+          },
+          "otps_failed": {
+            "type": "integer",
+            "title": "Otps Failed"
+          },
+          "alert_emails_sent": {
+            "type": "integer",
+            "title": "Alert Emails Sent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "successful_logins",
+          "failed_logins",
+          "accounts_locked_now",
+          "ips_blocked_now",
+          "otps_sent",
+          "otps_failed",
+          "alert_emails_sent"
+        ],
+        "title": "Summary"
+      },
+      "TopIP": {
+        "properties": {
+          "ip_address": {
+            "type": "string",
+            "title": "Ip Address"
+          },
+          "failures": {
+            "type": "integer",
+            "title": "Failures"
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ip_address",
+          "failures",
+          "blocked"
+        ],
+        "title": "TopIP"
       },
       "ValidationError": {
         "properties": {

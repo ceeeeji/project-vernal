@@ -22,6 +22,7 @@ from app.login_ip_block import lock_and_check_ip, normalize_client_ip
 from app.login_lockout import lock_and_check_account
 from app.login_security import CredentialCheck
 from app.models import ActivityLog, OtpChallenge, User
+from app.security_policy import NORMAL_TIMERS, SecurityTimers
 from app.otp_security import (DeliveryFunction, OtpIssueError, OtpIssueResult,
                               OtpVerificationStatus, issue_otp, verify_otp)
 
@@ -86,7 +87,8 @@ def _lookup_account(db: Session, challenge_id: UUID) -> UUID | None:
 
 def issue_login_otp(db: Session, *, credentials: CredentialCheck, secret_hex: str,
                     deliver: DeliveryFunction, client_ip: str | None,
-                    user_agent: str | None = None, now: datetime | None = None) -> OtpIssueResult:
+                    user_agent: str | None = None, now: datetime | None = None,
+                    timers: SecurityTimers = NORMAL_TIMERS) -> OtpIssueResult:
     """Issue only after trusted, fresh password verification in this transaction.
 
     The orchestrator must already hold IP/account/user locks during the password
@@ -101,12 +103,13 @@ def issue_login_otp(db: Session, *, credentials: CredentialCheck, secret_hex: st
     user = _lock_account_user(db, credentials.account_id, now)
     return issue_otp(db, user_id=user.id, purpose="login", secret_hex=secret_hex,
                      deliver=deliver, now=_now(now), ip_address=ip,
-                     user_agent=_agent(user_agent), manage_transaction=False)
+                     user_agent=_agent(user_agent), manage_transaction=False, timers=timers)
 
 
 def resend_login_otp(db: Session, *, challenge_id: UUID, secret_hex: str,
                      deliver: DeliveryFunction, client_ip: str | None,
-                     user_agent: str | None = None, now: datetime | None = None) -> OtpIssueResult:
+                     user_agent: str | None = None, now: datetime | None = None,
+                    timers: SecurityTimers = NORMAL_TIMERS) -> OtpIssueResult:
     """Resend only from the exact active, unconsumed login challenge.
 
     Caller must verify CSRF and a fresh login_resend CAPTCHA before calling.
@@ -130,7 +133,7 @@ def resend_login_otp(db: Session, *, challenge_id: UUID, secret_hex: str,
         raise OtpIssueError("unavailable")
     return issue_otp(db, user_id=account_id, purpose="login", secret_hex=secret_hex,
                      deliver=deliver, now=at, require_resend=True, ip_address=ip,
-                     user_agent=_agent(user_agent), manage_transaction=False)
+                     user_agent=_agent(user_agent), manage_transaction=False, timers=timers)
 
 
 def verify_login_otp(db: Session, *, challenge_id: UUID, code: str, secret_hex: str,

@@ -171,3 +171,48 @@ class SecurityFlag(Base):
     severity: Mapped[str] = mapped_column(String(10), nullable=False)
     details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class SecurityDemoConfig(Base):
+    """Singleton development-only policy; normal durations remain in code."""
+    __tablename__ = "security_demo_config"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        CheckConstraint("otp_expiration_seconds BETWEEN 1 AND 3600", name="otp_expiration_seconds_range"),
+        CheckConstraint("otp_resend_cooldown_seconds BETWEEN 1 AND 3600", name="otp_resend_cooldown_seconds_range"),
+        CheckConstraint("otp_resend_window_seconds BETWEEN 1 AND 3600", name="otp_resend_window_seconds_range"),
+        CheckConstraint("lockout_tier1_seconds BETWEEN 1 AND 3600", name="lockout_tier1_seconds_range"),
+        CheckConstraint("lockout_tier2_seconds BETWEEN 1 AND 3600", name="lockout_tier2_seconds_range"),
+        CheckConstraint("lockout_tier3_seconds BETWEEN 1 AND 3600", name="lockout_tier3_seconds_range"),
+        CheckConstraint("ip_failure_window_seconds BETWEEN 1 AND 3600", name="ip_failure_window_seconds_range"),
+        CheckConstraint("ip_block_seconds BETWEEN 1 AND 3600", name="ip_block_seconds_range"),
+        CheckConstraint("session_idle_seconds BETWEEN 1 AND 3600", name="session_idle_seconds_range"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    otp_expiration_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    otp_resend_cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    otp_resend_window_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    lockout_tier1_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    lockout_tier2_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    lockout_tier3_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    ip_failure_window_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    ip_block_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+    session_idle_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("10"))
+
+
+class RecoveryRequest(Base):
+    __tablename__ = 'recovery_requests'
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    username_typed: Mapped[str] = mapped_column(String(255), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class VaultNote(Base):
+    __tablename__ = 'vault_notes'
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    ciphertext: Mapped[str] = mapped_column(String(6000), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

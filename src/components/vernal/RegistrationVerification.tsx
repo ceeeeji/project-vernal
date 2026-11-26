@@ -1,15 +1,19 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { challengeFrom, recall, RegistrationError, remember, submitRegistration, type Challenge } from "../../lib/registration";
 import { RegistrationCaptcha } from "./RegistrationCaptcha";
 import { AuthTour } from "./AuthTour";
 import { Shell } from "./Shell";
 
+const subscribe = () => () => {};
 export function RegistrationVerification() {
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [now, setNow] = useState(0);
+  const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
+  return hydrated ? <VerificationForm/> : null;
+}
+function VerificationForm() {
+  const [challenge, setChallenge] = useState(recall);
+  const [now, setNow] = useState(Date.now);
   const [code, setCode] = useState("");
   const [token, setToken] = useState("");
   const [resending, setResending] = useState(false);
@@ -19,7 +23,6 @@ export function RegistrationVerification() {
   const [active, setActive] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => {
-    setChallenge(recall()); setNow(Date.now()); setLoaded(true);
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -28,7 +31,10 @@ export function RegistrationVerification() {
   function replace(value: Challenge) { remember(value); setChallenge(value); setNow(Date.now()); }
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!challenge || lock.current || (resending ? wait > 0 || !token : expired || !/^\d{6}$/.test(code))) return;
+    if (!challenge || lock.current) return;
+    const at = Date.now();
+    if (resending ? at < Date.parse(challenge.next_resend_at) || !token :
+        at >= Date.parse(challenge.expires_at) || !/^\d{6}$/.test(code)) return;
     lock.current = true; setBusy(true); setMessage("");
     try {
       if (resending) {
@@ -43,7 +49,7 @@ export function RegistrationVerification() {
       }
     } catch (error) {
       if (resending && error instanceof RegistrationError && error.retryAfter > 0)
-        replace({ ...challenge, next_resend_at: new Date(Date.now()+error.retryAfter*1000).toISOString() });
+        replace({ ...challenge, next_resend_at: new Date(Math.max(Date.parse(challenge.next_resend_at), Date.now()+error.retryAfter*1000)).toISOString() });
       setMessage(error instanceof RegistrationError ? (Object.values(error.fields)[0] || error.message)
         : error instanceof Error ? error.message : "The request could not be completed.");
     } finally {
@@ -68,6 +74,6 @@ export function RegistrationVerification() {
             {resending ? "Back to verification" : wait ? `Resend in ${wait}s` : "Resend code"}</button>
           {resending && wait > 0 && <small>Try again in {wait}s.</small>}
           <small role="status">{message}</small></div></form></>
-      : loaded && <p>Start registration to receive a verification code. <Link href="/register">Create account</Link></p>}
+      : <p>Start registration to receive a verification code. <Link href="/register">Create account</Link></p>}
     </section></div></Shell>;
 }

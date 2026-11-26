@@ -10,6 +10,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 class Settings(BaseSettings):
     app_env: str = "development"
+    # Master permission only; the runtime toggle is stored in PostgreSQL.
+    allow_security_demo_mode: bool = False
     db_host: str = "127.0.0.1"
     db_port: int = 5432
     db_name: str = "vernal_db"
@@ -29,6 +31,10 @@ class Settings(BaseSettings):
     # Independent secret used to protect low-entropy six-digit OTPs in the DB.
     # Generate: python -c "import secrets; print(secrets.token_hex(32))"
     otp_hmac_key: SecretStr | None = None
+    vault_encryption_key: SecretStr | None = None
+
+    # Trusted URL; never build from request headers. Set actual HTTPS URL in production.
+    password_reset_url: str = "http://localhost:3000/forgot-password"
 
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587

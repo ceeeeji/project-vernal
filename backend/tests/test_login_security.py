@@ -132,10 +132,10 @@ def test_failure_logging_does_not_commit(login_context):
         assert db.scalars(select(ActivityLog)).all() == []
 
 
-def test_no_login_route_or_session_yet(login_context):
+def test_login_requires_csrf(login_context):
     client, _, _, _ = login_context
-    assert "/api/auth/login" not in client.get("/openapi.json").json()["paths"]
-    assert client.post("/api/auth/login", json=attempt().model_dump()).status_code == 404
+    assert "/api/auth/login" in client.get("/openapi.json").json()["paths"]
+    assert client.post("/api/auth/login", json=attempt().model_dump()).status_code == 403
 
 
 def test_request_repr_omits_credentials_and_token():

@@ -13,7 +13,7 @@ from datetime import datetime
 from uuid import UUID
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -37,6 +37,13 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=64, repr=False, description="Exact password; never trim or lowercase.")
     captcha_token: str | None = Field(default=None, max_length=8192, repr=False,
                                       description="Fresh CAPTCHA token; Turnstile action is login.")
+
+    @field_validator("username")
+    @classmethod
+    def reject_database_invalid_text(cls, value: str) -> str:
+        if "\x00" in value or any(0xD800 <= ord(c) <= 0xDFFF for c in value):
+            raise ValueError("Invalid username text")
+        return value
 
 
 @dataclass(frozen=True, repr=False)

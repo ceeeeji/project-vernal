@@ -8,11 +8,11 @@ REQUIRED = {
     "users", "authentication_answers", "otp_challenges",
     "account_security_states", "ip_blocks", "security_sessions",
     "password_history", "password_reset_grants", "activity_logs",
-    "security_flags",
+    "security_flags", "security_demo_config", "recovery_requests", "vault_notes",
 }
 
 
-def test_expected_security_tables_without_vault():
+def test_expected_security_and_vault_tables():
     assert set(Base.metadata.tables) == REQUIRED
 
 

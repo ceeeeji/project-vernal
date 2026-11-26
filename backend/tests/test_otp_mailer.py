@@ -18,7 +18,7 @@ def test_email_contains_purpose_code_expiry_and_warning():
     )
     body = msg.get_content()
     assert "123456" in body
-    assert "2026-11-17 08:05 PM" in body
+    assert "2026-11-17 08:05:00 PM" in body
     assert "Philippine time" in body
     assert "If you did not request this code" in body
     assert msg["Subject"] == "Vernal — Verify your account"

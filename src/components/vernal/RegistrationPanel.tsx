@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useCountdown } from "../../lib/use-countdown";
 import { useRouter } from "next/navigation";
 import { useState, useRef, type FormEvent } from "react";
 import { ageOnManilaDate, challengeFrom, initialForm, questions, RegistrationError, remember,
@@ -20,14 +21,13 @@ function fieldStep(key: string) {
 export function RegistrationPanel() {
   const router = useRouter();
   const [form, setForm] = useState(initialForm);
-  const [extension, setExtension] = useState("");
-  const [otherExtension, setOtherExtension] = useState("");
-  const suffix = extension === "Other" ? otherExtension : extension;
   const [step, setStep] = useState(1);
   const [errors, setErrors] = useState<Fields>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const wait = useCountdown(retryAt);
   const [token, setToken] = useState("");
   const [attempt, setAttempt] = useState(0);
   function change<K extends keyof FormData>(key: K, value: FormData[K]) {
@@ -46,11 +46,9 @@ export function RegistrationPanel() {
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (lock.current) return;
+    if (lock.current || (step === 3 && Date.now() < retryAt)) return;
     setMessage("");
     const problems = validate(step, form, token);
-    if (step === 1 && extension === "Other" && !["I","II","III","IV","IX","X"].includes(otherExtension))
-      problems.name_extension = "Enter I, II, III, IV, IX, or X.";
     showErrors(problems);
     if (Object.keys(problems).length) return;
     if (step < 3) { setStep(step + 1); return; }
@@ -59,13 +57,16 @@ export function RegistrationPanel() {
     lock.current = true;
     setBusy(true);
     try {
-      const reply = await submitRegistration("register", { ...form, ...(suffix ? { name_extension: suffix } : {}), captcha_token: submissionToken });
+      const reply = await submitRegistration("register", { ...form, captcha_token: submissionToken });
       remember(challengeFrom(reply));
       setForm(initialForm);
       router.replace("/verify/registration");
     } catch (error) {
       setToken(""); setAttempt(n => n + 1);
-      if (error instanceof RegistrationError) showErrors(error.fields);
+      if (error instanceof RegistrationError) {
+        showErrors(error.fields);
+        if (error.retryAfter > 0) setRetryAt(Date.now() + error.retryAfter * 1000);
+      }
       setMessage(error instanceof Error ? error.message : "Registration could not be completed.");
       lock.current = false; setBusy(false);
     }
@@ -84,12 +85,8 @@ export function RegistrationPanel() {
     <p className="vn-muted" aria-live="polite">Step {step} of 3 · {titles[step-1]}</p>
     <form noValidate onSubmit={submit}><fieldset disabled={busy} className="vr-fields" data-step={step}>
       {step === 1 && <><div className="vr-pair">{input("first_name","First name","text","given-name")}{input("family_name","Family name","text","family-name")}</div>
-        <div className="vr-pair"><div><label htmlFor="name_extension">Name extension <em className="vr-mark">optional</em></label>
-          <select id="name_extension" value={extension} autoComplete="honorific-suffix" onChange={e => setExtension(e.target.value)}>
-            <option value="">None</option>{["Jr.","Sr.","Other"].map(x => <option key={x}>{x}</option>)}
-          </select>{feedback("name_extension")}</div>
-          {extension === "Other" && <div><label htmlFor="other-extension">Extension <em className="vr-mark">*</em></label>
-            <input required id="other-extension" placeholder="e.g. III" value={otherExtension} onChange={e => setOtherExtension(e.target.value)}/></div>}</div>
+        <div className="vr-pair"><div><label htmlFor="name_extension">Name extension</label>
+          <select id="name_extension" disabled><option>Not collected</option></select></div></div>
         <div className="vr-pair">{input("birthdate","Birthdate","date","bday")}<div><label htmlFor="age">Age</label><input id="age" placeholder="Calculated from birthdate" value={age !== null && age >= 0 ? age : ""} readOnly /></div></div></>}
       {step === 2 && <><div className="vr-pair">{input("username","Username","text","username")}{input("email","Email address","email","email")}</div>
         <div className="vr-pair"><div><PasswordField id="password" label="Password *" autoComplete="new-password" value={form.password} onChange={v => change("password",v)} error={errors.password}/>
@@ -110,7 +107,7 @@ export function RegistrationPanel() {
       <div id="captcha_token" tabIndex={-1}><RegistrationCaptcha action="registration" key={attempt} onToken={setToken}/>{feedback("captcha_token")}</div></>}
     </fieldset><div className="vn-auth-actions vr-actions">
       {message && <small role="alert">{message}</small>}
-      <button className="vn-btn vn-primary" disabled={busy}>{step < 3 ? "Continue" : busy ? "Creating account…" : "Create account"}</button>
+      <button className="vn-btn vn-primary" disabled={busy || (step === 3 && wait > 0)}>{step < 3 ? "Continue" : wait ? `Try again in ${wait}s` : busy ? "Creating account…" : "Create account"}</button>
       {step > 1 && <button type="button" className="vn-resend" disabled={busy} onClick={() => { setToken(""); setStep(step-1); setErrors({}); setMessage(""); }}>Back</button>}
     </div></form><div className="vn-alternate">Already have an account? <Link href="/login">Log in</Link></div></section></div></Shell>;
 }

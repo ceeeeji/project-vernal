@@ -15,11 +15,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Header
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.anti_bot import is_honeypot_filled, verify_captcha
 from app.config import Settings
+from app.security_policy import read_security_policy, SecurityPolicyUnavailable
 from app.csrf import csrf_is_valid, csrf_token, reject_csrf
 from app.database import get_engine
 from app.models import (
@@ -37,7 +38,7 @@ from app.registration_responses import (
     VERIFY_RESPONSES, RESEND_RESPONSES,
 )
 
-logger = logging.getLogger("uvicorn.error")
+logger = logging.getLogger("uvicorn.error.vernal")
 
 
 def _safe_db_identifier(value):
@@ -116,7 +117,7 @@ def get_csrf(response: Response, settings: Settings = Depends(get_settings)):
 
 @router.post("/register", status_code=201, dependencies=[Depends(require_csrf)],
              responses=REGISTER_RESPONSES,
-             description=CSRF_DESCRIPTION + " A successful registration returns 201 and an OTP challenge valid for five minutes. Supply a fresh CAPTCHA token. With Turnstile, widget action must be registration.")
+             description=CSRF_DESCRIPTION + " A successful registration returns 201 and an OTP challenge valid for five minutes in normal mode; use the returned timestamps in all modes. Supply a fresh CAPTCHA token. With Turnstile, widget action must be registration.")
 async def register(
     data: RegistrationRequest,
     request: Request,
@@ -168,7 +169,7 @@ async def register(
             db.flush()
             result = issue_otp(
                 db, user_id=account_id, purpose="registration", secret_hex=secret,
-                deliver=send_otp_email, manage_transaction=False, **info,
+                deliver=send_otp_email, manage_transaction=False, timers=read_security_policy(db, settings).timers, **info,
             )
     except OtpMailError as exc:
         raise HTTPException(status_code=503, detail="Unable to send verification email. Please try registration again.") from exc
@@ -197,6 +198,10 @@ async def register(
         ):
             raise HTTPException(status_code=409, detail="One or more registration identifiers are already registered.") from None
         raise HTTPException(status_code=500, detail="Unable to complete registration. Please try again later.") from None
+
+    except (SQLAlchemyError, SecurityPolicyUnavailable, ValueError):
+        logger.warning("REGISTRATION_SERVICE_UNAVAILABLE")
+        raise HTTPException(503, "Verification service temporarily unavailable.") from None
 
     response.headers["Cache-Control"] = "no-store"
     return {
@@ -228,7 +233,7 @@ def verify_registration(
 
 @router.post("/resend-registration-otp", dependencies=[Depends(require_csrf)],
              responses=RESEND_RESPONSES,
-             description=CSRF_DESCRIPTION + " Submit the latest challenge ID and a fresh CAPTCHA token. With Turnstile, widget action must be registration_resend. Resends have a 60-second cooldown and a limit of three per 15 minutes, subject to the account-wide send limit.")
+             description=CSRF_DESCRIPTION + " Submit the latest challenge ID and a fresh CAPTCHA token. With Turnstile, widget action must be registration_resend. Normal mode has a 60-second cooldown and a limit of three per 15 minutes; use returned timestamps and Retry-After for the effective policy.")
 async def resend_registration_otp(
     data: RegistrationResendRequest,
     request: Request,
@@ -264,7 +269,7 @@ async def resend_registration_otp(
                 raise HTTPException(status_code=400, detail="Verification request is unavailable.")
             result = issue_otp(
                 db, user_id=user.id, purpose="registration", secret_hex=secret,
-                deliver=send_otp_email, manage_transaction=False, **_metadata(request),
+                deliver=send_otp_email, manage_transaction=False, timers=read_security_policy(db, settings).timers, **_metadata(request),
             )
     except OtpIssueError as exc:
         headers = ({"Retry-After": str(exc.retry_after_seconds)} if exc.retry_after_seconds else None)
@@ -272,6 +277,9 @@ async def resend_registration_otp(
                             detail="Please wait before requesting another code.", headers=headers) from exc
     except OtpMailError as exc:
         raise HTTPException(status_code=503, detail="Unable to send verification email right now.") from exc
+    except (SQLAlchemyError, SecurityPolicyUnavailable, ValueError):
+        logger.warning("REGISTRATION_SERVICE_UNAVAILABLE")
+        raise HTTPException(503, "Verification service temporarily unavailable.") from None
     return {"message": "A new verification code has been sent.",
             "challenge_id": str(result.challenge_id), "expires_at": result.expires_at,
             "next_resend_at": result.next_resend_at,

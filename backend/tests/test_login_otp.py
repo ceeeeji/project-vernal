@@ -220,6 +220,8 @@ def test_resend_captcha_action(action,expected):
     assert asyncio.run(run()) is expected
 
 
-def test_login_routes_still_not_public(login_context):
+def test_login_otp_routes_require_csrf(login_context):
     client,*_=login_context
-    assert not any('login' in path for path in client.get('/openapi.json').json()['paths'])
+    for path in ('/api/auth/verify-login', '/api/auth/resend-login-otp'):
+        assert path in client.get('/openapi.json').json()['paths']
+        assert client.post(path, json={'challenge_id':str(uuid4())}).status_code == 403

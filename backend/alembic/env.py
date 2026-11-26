@@ -31,6 +31,7 @@ def run_migrations_online():
     engine = create_engine(
         database_url(Settings()),
         poolclass=pool.NullPool,
+        hide_parameters=True,
         connect_args={"connect_timeout": 5},
     )
     try:

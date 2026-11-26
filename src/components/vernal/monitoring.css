@@ -1,0 +1,91 @@
+.sm-page {
+  display: grid;
+  gap: 1.5rem;
+  padding-block: var(--section-pad);
+}
+.sm-page h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+}
+.sm-page header,
+.sm-page section {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.sm-page header a {
+  color: var(--mint);
+  text-decoration: underline;
+}
+.sm-page section {
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.sm-cards,
+.sm-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+.sm-cards dd {
+  font-size: 1.7rem;
+  font-weight: 650;
+}
+.sm-cards dt,
+.sm-hours time {
+  color: var(--muted);
+}
+.sm-scroll {
+  overflow: auto;
+}
+.sm-page table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.sm-page td,
+.sm-page th {
+  border-bottom: 1px solid var(--line);
+  padding: 0.45rem 0.6rem;
+  overflow-wrap: anywhere;
+}
+.sm-page pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 36rem;
+}
+.sm-filters label {
+  display: grid;
+  gap: 0.35rem;
+}
+.sm-filters input {
+  min-width: 0;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0.5rem;
+}
+.sm-hours {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(1.6rem, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 40rem;
+}
+.sm-hours li {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+}
+.sm-hours i {
+  width: 60%;
+  background: var(--mint);
+  border-radius: 3px 3px 0 0;
+}
