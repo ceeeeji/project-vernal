@@ -182,7 +182,8 @@ def test_resend_count_window_and_retry_duration():
 
 def test_lockout_all_tiers_and_audit_use_selected_durations(live):
     c,e,u,_,alerts,_=live
-    seed(e,enabled=True,lockout_tier1_seconds=7,lockout_tier2_seconds=8,lockout_tier3_seconds=9,ip_failure_window_seconds=1)
+    settings = seed(e,enabled=True,lockout_tier1_seconds=7,lockout_tier2_seconds=8,lockout_tier3_seconds=9,ip_failure_window_seconds=1)
+    settings.demo_ip_failure_threshold = 10  # Standard progressive repeat rule, not the 3-attempt demo cycle.
     # Exercise the HTTP wiring; explicitly expire the lock between tiers.
     for i in range(1,11):
         r=login(c,password='WrongPassword123!'); assert r.status_code==401,r.text
@@ -203,7 +204,8 @@ def test_lockout_all_tiers_and_audit_use_selected_durations(live):
 
 def test_ip_window_and_duration_follow_policy(live):
     c,e,_,_,_,_=live
-    seed(e,enabled=True,ip_failure_window_seconds=90,ip_block_seconds=18)
+    settings = seed(e,enabled=True,ip_failure_window_seconds=90,ip_block_seconds=18)
+    settings.demo_ip_failure_threshold = 10
     # Outside the configured window, but inside the normal 10-minute window.
     with Session(e) as db,db.begin():
         for i in range(9):
@@ -248,7 +250,9 @@ def test_expired_demo_otp_does_not_revive_on_return_to_normal(live):
 
 def test_existing_lockout_deadline_survives_mode_change(live):
     c,e,u,_,_,_=live
-    seed(e,enabled=True,lockout_tier1_seconds=10)
+    # Isolate account lockout from the demo IP threshold.
+    settings = seed(e,enabled=True,lockout_tier1_seconds=10)
+    settings.demo_ip_failure_threshold = 10
     for _ in range(3):
         assert login(c,password='WrongPassword123!').status_code==401
     with Session(e) as db,db.begin():

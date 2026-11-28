@@ -26,8 +26,8 @@ from sqlalchemy.orm import Session
 from app.models import ActivityLog, OtpChallenge, User
 from app.security_policy import NORMAL_TIMERS, SecurityTimers
 
-OtpPurpose = Literal["registration", "login", "password_reset"]
-PURPOSES = frozenset(("registration", "login", "password_reset"))
+OtpPurpose = Literal["registration", "login", "password_reset", "password_change"]
+PURPOSES = frozenset(("registration", "login", "password_reset", "password_change"))
 OTP_TTL = timedelta(seconds=NORMAL_TIMERS.otp_expiration_seconds)
 OTP_RESEND_COOLDOWN = timedelta(seconds=NORMAL_TIMERS.otp_resend_cooldown_seconds)
 OTP_RESEND_WINDOW = timedelta(seconds=NORMAL_TIMERS.otp_resend_window_seconds)
@@ -155,6 +155,7 @@ def issue_otp(
     user_agent: str | None = None,
     manage_transaction: bool = True,
     timers: SecurityTimers = NORMAL_TIMERS,
+    bound_session_id: uuid.UUID | None = None,
 ) -> OtpIssueResult:
     """Create and email a code, canceling earlier active codes.
 
@@ -164,6 +165,8 @@ def issue_otp(
     """
     if purpose not in PURPOSES:
         raise ValueError("unsupported OTP purpose")
+    if (purpose == "password_change") != (bound_session_id is not None):
+        raise ValueError("invalid OTP session binding")
     _key_bytes(secret_hex)  # Fail before any I/O if OTP protection isn't configured.
     current_time = _aware(now or datetime.now(timezone.utc))
 
@@ -231,7 +234,7 @@ def issue_otp(
             item.superseded_at = current_time
 
         db.add(OtpChallenge(
-            id=challenge_id, user_id=user_id, purpose=purpose,
+            id=challenge_id, user_id=user_id, purpose=purpose, bound_session_id=bound_session_id,
             code_digest=digest, is_resend=is_resend,
             failed_attempts=0, created_at=current_time, expires_at=expires_at,
         ))
@@ -260,6 +263,7 @@ def verify_otp(
     ip_address: str | None = None,
     user_agent: str | None = None,
     manage_transaction: bool = True,
+    bound_session_id: uuid.UUID | None = None,
 ) -> OtpVerificationStatus:
     """Atomically consume OTP; 3 wrong entries cancel it forever.
 
@@ -271,6 +275,8 @@ def verify_otp(
     """
     if purpose not in PURPOSES:
         raise ValueError("unsupported OTP purpose")
+    if (purpose == "password_change") != (bound_session_id is not None):
+        raise ValueError("invalid OTP session binding")
     _key_bytes(secret_hex)
     current_time = _aware(now or datetime.now(timezone.utc))
 
@@ -311,6 +317,8 @@ def verify_otp(
             _record_event(db, "OTP_FAILED", user_id=user_id, purpose=purpose,
                           challenge_id=challenge_id, reason="not_found",
                           ip_address=ip_address, user_agent=user_agent)
+            return OtpVerificationStatus.UNAVAILABLE
+        if purpose == "password_change" and challenge.bound_session_id != bound_session_id:
             return OtpVerificationStatus.UNAVAILABLE
         if challenge.consumed_at is not None or challenge.superseded_at is not None:
             _record_event(db, "OTP_FAILED", user_id=user_id, purpose=purpose,

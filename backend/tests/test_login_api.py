@@ -209,3 +209,17 @@ def test_openapi_response_models(live):
     for path,method in [('login','post'),('verify-login','post'),('resend-login-otp','post'),('me','get'),('session-csrf','get'),('session/activity','post'),('logout','post')]:
         schema=paths['/api/auth/'+path][method]['responses']['200']['content']['application/json']['schema']
         assert '$ref' in schema
+
+
+def test_email_login_uses_same_account_and_otp(live):
+    c, e, u, mail, _, _ = live
+    wrong = login(c, username='TEST@EXAMPLE.COM', password='WrongPassword123!')
+    unknown = login(c, username='missing@example.com', password='WrongPassword123!')
+    assert wrong.status_code == unknown.status_code == 401 and wrong.json() == unknown.json()
+    with Session(e) as db:
+        assert db.get(AccountSecurityState, u).consecutive_failures == 1
+    r = login(c, username='TEST@EXAMPLE.COM')
+    assert r.status_code == 200, r.text
+    assert 'vernal_session' not in c.cookies
+    r = verify(c, r.json()['challenge_id'], mail[-1][2])
+    assert r.status_code == 200 and r.json()['username'] == 'testuser'

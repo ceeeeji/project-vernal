@@ -158,24 +158,29 @@ def pending(account):
 
 def test_alert_message_has_required_content_without_secrets(cfg, pending):
     message = build_lockout_message(pending, settings=cfg, reset_url=URL)
-    body = message.get_content()
-    assert message['Subject'] == 'Failed sign-in attempts on your account'
+    body = message.get_body(preferencelist=("plain",)).get_content()
+    assert message['Subject'] == 'Vernal — Account temporarily locked'
     assert message['To'] == pending.recipient
-    for text in ['Failed attempts: 3', '2026-11-26 08:04:00 AM Philippine time', '127.0.0.1', 'Test browser', URL]:
+    for text in ['Failed attempts: 3', '2026-11-26 08:04:00 AM Philippine time', '127.0.0.1', 'Test browser']:
         assert text in body
     assert 'fake-secret' not in body and 'ExamplePassword123!' not in body
 
 
-@pytest.mark.parametrize('url', ['https://user:pass@example.com/reset', 'http://example.com/reset',
+@pytest.mark.parametrize('url', [URL, 'https://user:pass@example.com/reset', 'http://example.com/reset',
                                  'javascript:alert(1)', 'https://example.com/reset?token=secret', ''])
-def test_rejects_unsafe_reset_link(cfg, pending, url):
-    with pytest.raises(AlertMailError, match='URL'):
-        build_lockout_message(pending, settings=cfg, reset_url=url)
+def test_lockout_message_has_no_reset_link(cfg, pending, url):
+    message = build_lockout_message(pending, settings=cfg, reset_url=url)
+    plain = message.get_body(preferencelist=("plain",)).get_content()
+    html = message.get_body(preferencelist=("html",)).get_content()
+    assert 'open Vernal directly' in plain and 'open Vernal directly' in html
+    assert '<a ' not in html and 'href=' not in html
+    if url:
+        assert url not in plain and url not in html
 
 
-def test_production_rejects_http_localhost(cfg, pending):
-    with pytest.raises(AlertMailError):
-        build_lockout_message(pending, settings=cfg.model_copy(update={'app_env': 'production'}), reset_url=URL)
+def test_production_lockout_alert_does_not_depend_on_local_reset_url(cfg, pending):
+    message = build_lockout_message(pending, settings=cfg.model_copy(update={'app_env': 'production'}), reset_url=URL)
+    assert URL not in message.get_body(preferencelist=("plain",)).get_content()
 
 
 def test_smtp_starttls_and_log_after_commit(account, cfg, pending):
@@ -188,7 +193,7 @@ def test_smtp_starttls_and_log_after_commit(account, cfg, pending):
     with Session(engine) as db:
         logs = db.scalars(select(ActivityLog).order_by(ActivityLog.id)).all()
         assert [r.event_type for r in logs] == ['LOCKOUT_TIER_1', 'ALERT_EMAIL_SENT']
-        assert logs[-1].details == {'reason': 'lockout', 'tier': 1, 'failed_attempts': 3}
+        assert logs[-1].details == {'reason': 'lockout', 'tier': 1, 'failed_attempts': 3, 'lockout_seconds': 15}
 
 
 def test_smtp_ssl(cfg, pending):
@@ -214,3 +219,18 @@ def test_smtp_failure_does_not_undo_lockout(account, cfg, pending):
 def test_plain_smtp_refused(cfg, pending):
     with pytest.raises(AlertMailError, match='Encrypted'):
         send_lockout_alert(pending, settings=cfg.model_copy(update={'smtp_security': 'none'}), reset_url=URL)
+
+
+def test_alert_uses_effective_duration_and_escapes_metadata(account, cfg):
+    from app.security_policy import NORMAL_TIMERS
+    advance(account, 2)
+    pending = attempt(account, AT + timedelta(minutes=4), timers=NORMAL_TIMERS.model_copy(update={"lockout_tier1_seconds": 10}), user_agent='<script>alert(1)</script>').alert
+    assert pending.lockout_seconds == 10
+    message = build_lockout_message(pending, settings=cfg, reset_url=URL)
+    plain = message.get_body(preferencelist=("plain",)).get_content()
+    html = message.get_body(preferencelist=("html",)).get_content()
+    assert 'temporarily locked for 10 seconds' in plain
+    assert '2026-11-26 08:04:10 AM Philippine time' in plain
+    assert 'Lockout duration: 10 seconds' in html
+    assert '&lt;script&gt;' in html and '<script>' not in html
+    assert message.is_multipart()

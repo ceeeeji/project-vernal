@@ -57,3 +57,6 @@ from app.vault_api import router as vault_router
 app.include_router(recovery_router)
 app.include_router(monitoring_router)
 app.include_router(vault_router)
+
+from app.password_change_api import router as password_change_router
+app.include_router(password_change_router)

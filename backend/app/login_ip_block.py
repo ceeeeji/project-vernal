@@ -14,13 +14,19 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import BigInteger, cast, func, select
 from sqlalchemy.orm import Session
 
+from app.config import Settings
 from app.login_security import CredentialCheck, LoginRequest, record_login_failure
 from app.models import ActivityLog, IpBlock
-from app.security_policy import NORMAL_TIMERS, SecurityTimers
+from app.security_policy import NORMAL_TIMERS, NORMAL_IP_FAILURE_THRESHOLD, SecurityPolicySnapshot, SecurityTimers
 
-IP_FAILURE_THRESHOLD = 10
+IP_FAILURE_THRESHOLD = NORMAL_IP_FAILURE_THRESHOLD
 IP_FAILURE_WINDOW = timedelta(seconds=NORMAL_TIMERS.ip_failure_window_seconds)
 IP_BLOCK_DURATION = timedelta(seconds=NORMAL_TIMERS.ip_block_seconds)
+
+
+def effective_ip_failure_threshold(settings: Settings, policy: SecurityPolicySnapshot) -> int:
+    """Never apply a reduced threshold outside active, permitted development demo mode."""
+    return policy.ip_failure_threshold if policy.available and policy.enabled else IP_FAILURE_THRESHOLD
 
 
 class IpPolicyError(RuntimeError):
@@ -110,12 +116,55 @@ def lock_and_check_ip(db: Session, client_ip: str | None, *,
     return _active_block(db, ip, _clock(now))
 
 
+def _failure_window(db: Session, ip: str, at: datetime, timers: SecurityTimers,
+                    *, fresh_cycle: bool = False) -> tuple[datetime, datetime | None]:
+    start = at - timedelta(seconds=timers.ip_failure_window_seconds)
+    if not fresh_cycle:
+        return start, None
+    # An expired ban has already charged its failures. In the 3-attempt
+    # development profile, begin a fresh allowance at its expiry, not at
+    # the start of the rolling window. Never delete historical audit rows.
+    expiry = db.scalar(select(func.max(IpBlock.blocked_until)).where(
+        IpBlock.ip_address == ip, IpBlock.blocked_until <= at))
+    if expiry is not None and expiry.tzinfo is None:
+        if db.get_bind().dialect.name != 'sqlite':
+            raise IpPolicyError('Invalid stored IP block timestamp')
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    return start, expiry
+
+
+def _failure_count(db: Session, ip: str, at: datetime, timers: SecurityTimers,
+                   *, fresh_cycle: bool = False) -> int:
+    start, expiry = _failure_window(db, ip, at, timers, fresh_cycle=fresh_cycle)
+    query = select(func.count(ActivityLog.id)).where(
+        ActivityLog.ip_address == ip,
+        ActivityLog.event_type.in_(("LOGIN_FAILED", "RESET_ANSWER_FAILED")),
+        ActivityLog.created_at > start,
+        ActivityLog.created_at <= at,
+    )
+    # A genuine new failure exactly at the expiry instant counts.
+    if expiry is not None:
+        query = query.where(ActivityLog.created_at >= expiry)
+    return db.scalar(query) or 0
+
+
+def ip_failures_remaining(db: Session, client_ip: str | None, *,
+                          timers: SecurityTimers, failure_threshold: int,
+                          fresh_cycle: bool = False) -> int:
+    """IP-wide only; never consult account state. Caller holds IP transaction lock."""
+    ip = normalize_client_ip(client_ip)
+    return max(0, failure_threshold - _failure_count(
+        db, ip, _clock(None), timers, fresh_cycle=fresh_cycle and failure_threshold == 3))
+
+
 def record_ip_login_failure(db: Session, data: LoginRequest, *,
                             result: CredentialCheck, client_ip: str | None,
                             user_agent: str | None = None,
                             now: datetime | None = None,
                             timers: SecurityTimers = NORMAL_TIMERS,
-                            flow: str = "login") -> IpBlockStatus:
+                            flow: str = "login",
+                            failure_threshold: int = IP_FAILURE_THRESHOLD,
+                            fresh_cycle: bool = False) -> IpBlockStatus:
     """Record one genuine rejected credential check and enforce the IP limit.
 
     Caller must already hold this IP lock from lock_and_check_ip and must not
@@ -126,6 +175,8 @@ def record_ip_login_failure(db: Session, data: LoginRequest, *,
     toward the IP threshold, without changing the account lockout.
     Unknown accounts count exactly like wrong passwords for the IP rule.
     """
+    if not isinstance(failure_threshold, int) or not 3 <= failure_threshold <= IP_FAILURE_THRESHOLD:
+        raise ValueError('Invalid IP failure threshold')
     if not isinstance(result, CredentialCheck) or result.accepted:
         raise ValueError('Expected a rejected credential check')
     ip = normalize_client_ip(client_ip)
@@ -139,6 +190,10 @@ def record_ip_login_failure(db: Session, data: LoginRequest, *,
         db.add(ActivityLog(event_type='RESET_ANSWER_FAILED', username_typed=data.username,
                            user_id=result.account_id, ip_address=ip, user_agent=agent,
                            created_at=at, details={'flow': flow}))
+    elif flow == 'password_change':
+        db.add(ActivityLog(event_type='LOGIN_FAILED', username_typed=data.username,
+                           user_id=result.account_id, ip_address=ip, user_agent=agent,
+                           created_at=at, details={'flow': flow}))
     elif flow == 'login':
         record_login_failure(db, data, result=result, ip_address=ip,
                              user_agent=agent, occurred_at=at)
@@ -146,14 +201,12 @@ def record_ip_login_failure(db: Session, data: LoginRequest, *,
         raise ValueError('Unsupported failure flow')
     # Flush the failure before the count, even with autoflush disabled.
     db.flush()
-    start = at - timedelta(seconds=timers.ip_failure_window_seconds)
-    count = db.scalar(select(func.count(ActivityLog.id)).where(
-        ActivityLog.ip_address == ip,
-        ActivityLog.event_type.in_(('LOGIN_FAILED','RESET_ANSWER_FAILED')),
-        ActivityLog.created_at > start,
-        ActivityLog.created_at <= at,
-    )) or 0
-    if count < IP_FAILURE_THRESHOLD:
+    fresh_cycle = fresh_cycle and failure_threshold == 3
+    start, expiry = _failure_window(db, ip, at, timers, fresh_cycle=fresh_cycle)
+    count = _failure_count(db, ip, at, timers, fresh_cycle=fresh_cycle)
+    if expiry is not None:
+        start = max(start, expiry)
+    if count < failure_threshold:
         return IpBlockStatus()
     db.add(IpBlock(ip_address=ip, blocked_until=at + timedelta(seconds=timers.ip_block_seconds),
                    failure_count=count, window_started_at=start, created_at=at))

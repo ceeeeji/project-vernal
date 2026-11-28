@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 _PHT = ZoneInfo("Asia/Manila")
 _ASCII_USERNAME = re.compile(r"^[A-Za-z][A-Za-z0-9]{5,19}$")
 _NAME_FIELDS = {
-    "first_name": "First Name", "family_name": "Family Name",
+    "first_name": "First Name", "family_name": "Last Name",
 }
 # Full question bank from handout section 5. Numbers, not answer content,
 # are persisted for display; secret answers must be stored as Argon2id hashes.
@@ -97,7 +97,8 @@ class RegistrationCore(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True, extra="forbid")
 
     first_name: str = Field(description="2–50 letters and single spaces; capitalize only the first letter of each word; no all-caps name, surrounding spaces or three consecutive identical letters.")
-    family_name: str = Field(description="Same validation as first_name.")
+    family_name: str = Field(description="Last name; same validation as first_name.")
+    middle_initial: str | None = Field(default=None, description="Optional single alphabetic middle initial, stored uppercase.")
     birthdate: date = Field(description="YYYY-MM-DD; age must be at least 18 in Asia/Manila. Do not submit age separately.")
     email: EmailStr = Field(description="Valid email, at most 100 characters after normalization; lowercased by backend.")
     username: str = Field(description="6–20 ASCII letters/digits, starting with a letter; lowercased by backend.")
@@ -110,6 +111,15 @@ class RegistrationCore(BaseModel):
     @classmethod
     def name_format(cls, value: str, info) -> str:
         return _check_name(value, _NAME_FIELDS[info.field_name])
+
+    @field_validator("middle_initial")
+    @classmethod
+    def initial_format(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        if len(value) != 1 or not value.isalpha() or len(value.upper()) != 1:
+            raise ValueError("Middle initial must be one letter.")
+        return value.upper()
 
     @field_validator("birthdate")
     @classmethod

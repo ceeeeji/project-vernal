@@ -21,6 +21,7 @@ class SecurityTimers(BaseModel):
 
 
 NORMAL_TIMERS = SecurityTimers()
+NORMAL_IP_FAILURE_THRESHOLD = 10
 DEMO_DEFAULT_TIMERS = SecurityTimers(**{name: 10 for name in SecurityTimers.model_fields})
 
 
@@ -30,6 +31,13 @@ class SecurityPolicySnapshot(BaseModel):
     enabled: bool
     timers: SecurityTimers
     demo_timers: SecurityTimers
+    ip_failure_threshold: int = Field(ge=3, le=10)
+    demo_ip_failure_threshold: int = Field(ge=3, le=10)
+
+    @property
+    def fresh_attempt_cycle(self) -> bool:
+        """Only the explicitly enabled three-attempt development profile."""
+        return self.available and self.enabled and self.ip_failure_threshold == 3
 
 
 class SecurityPolicyUnavailable(RuntimeError):
@@ -48,12 +56,24 @@ def read_security_policy(db: Session, settings: Settings) -> SecurityPolicySnaps
     """
     if not demo_allowed(settings):
         return SecurityPolicySnapshot(available=False, enabled=False,
-                                      timers=NORMAL_TIMERS, demo_timers=DEMO_DEFAULT_TIMERS)
+                                      timers=NORMAL_TIMERS, demo_timers=DEMO_DEFAULT_TIMERS,
+                                      ip_failure_threshold=NORMAL_IP_FAILURE_THRESHOLD,
+                                      demo_ip_failure_threshold=settings.demo_ip_failure_threshold)
     row = db.scalar(select(SecurityDemoConfig).where(SecurityDemoConfig.id == 1)
                     .execution_options(populate_existing=True))
     if row is None:
         raise SecurityPolicyUnavailable("Security configuration unavailable; check migration")
     demo = SecurityTimers(**{name: getattr(row, name) for name in SecurityTimers.model_fields})
+    # Keep the three-attempt demonstration independent of short ban timers.
+    # Older saved profiles may contain a 10-second IP counting window.
+    effective = demo
+    if row.enabled and settings.demo_ip_failure_threshold == 3:
+        effective = demo.model_copy(update={
+            "ip_failure_window_seconds": max(demo.ip_failure_window_seconds,
+                                             NORMAL_TIMERS.ip_failure_window_seconds),
+        })
     return SecurityPolicySnapshot(available=True, enabled=row.enabled,
-                                  timers=demo if row.enabled else NORMAL_TIMERS,
-                                  demo_timers=demo)
+                                  timers=effective if row.enabled else NORMAL_TIMERS,
+                                  demo_timers=demo,
+                                  ip_failure_threshold=settings.demo_ip_failure_threshold if row.enabled else NORMAL_IP_FAILURE_THRESHOLD,
+                                  demo_ip_failure_threshold=settings.demo_ip_failure_threshold)

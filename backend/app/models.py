@@ -42,6 +42,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     first_name: Mapped[str] = mapped_column(String(50), nullable=False)
     family_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    middle_initial: Mapped[str | None] = mapped_column(String(1), nullable=True)
     birthdate: Mapped[date] = mapped_column(Date, nullable=False)
     role: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'user'"))
     privacy_notice_version: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -67,14 +68,16 @@ class AuthenticationAnswer(Base):
 class OtpChallenge(Base):
     __tablename__ = "otp_challenges"
     __table_args__ = (
-        CheckConstraint("purpose IN ('registration', 'login', 'password_reset')", name="purpose_allowed"),
+        CheckConstraint("purpose IN ('registration', 'login', 'password_reset', 'password_change')", name="purpose_allowed"),
         CheckConstraint("failed_attempts BETWEEN 0 AND 3", name="attempt_range"),
+        CheckConstraint("(purpose = 'password_change') = (bound_session_id IS NOT NULL)", name="change_session_binding"),
         Index("ix_otp_challenges_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     purpose: Mapped[str] = mapped_column(String(20), nullable=False)
+    bound_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     code_digest: Mapped[str] = mapped_column(String(128), nullable=False)  # HASHED, never plaintext
     failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     is_resend: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))

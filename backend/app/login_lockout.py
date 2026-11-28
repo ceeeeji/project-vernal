@@ -35,6 +35,7 @@ class PendingLockoutAlert:
     occurred_at: datetime
     ip_address: str | None
     user_agent: str | None
+    lockout_seconds: int
 
 
 @dataclass(frozen=True, repr=False)
@@ -110,7 +111,8 @@ def record_account_failure(db: Session, account_id: UUID | None, *,
                            ip_address: str | None = None,
                            user_agent: str | None = None,
                            now: datetime | None = None,
-                           timers: SecurityTimers = NORMAL_TIMERS) -> LockoutStatus | None:
+                           timers: SecurityTimers = NORMAL_TIMERS,
+                           fresh_cycle: bool = False) -> LockoutStatus | None:
     """Record one actual credential/security-answer failure, not CAPTCHA.
 
     None denotes an unknown account; do not create a state or send an alert.
@@ -130,9 +132,24 @@ def record_account_failure(db: Session, account_id: UUID | None, *,
     count = state.consecutive_failures
     threshold = _THRESHOLDS.get(count)
     # Design decision beyond the explicit 3/6/9 requirements: after tier 3,
-    # each further genuine failure incurs the tier-three duration, with no repeat tier email.
+    # each further genuine failure normally incurs the tier-three duration, with no repeat tier email.
     if threshold is None and count > 9:
-        threshold = 3
+        if fresh_cycle:
+            # Preserve cumulative account failures and the original 3/6/9
+            # tiers, but after tier 3 require three additional failures for
+            # each repeat ban in the development profile. The append-only
+            # log gives the last charged count even for older demo data.
+            last = db.scalar(select(ActivityLog.details).where(
+                ActivityLog.user_id == account_id,
+                ActivityLog.event_type.in_(("LOCKOUT_TIER_3", "ACCOUNT_LOCKOUT_REAPPLIED")),
+            ).order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc()).limit(1))
+            baseline = last.get("failed_attempts") if isinstance(last, dict) else None
+            # Missing or inconsistent history: retain the conservative lock.
+            if (not isinstance(baseline, int) or not 9 <= baseline < count
+                    or count - baseline >= 3):
+                threshold = 3
+        else:
+            threshold = 3
     if threshold is None:
         return _status(db, state, at)
     tier = threshold
@@ -146,11 +163,13 @@ def record_account_failure(db: Session, account_id: UUID | None, *,
                        details={"tier": tier, "failed_attempts": count, "lockout_seconds": seconds},
                        created_at=at))
     alert = None
-    if first_reach:
+    if first_reach or fresh_cycle:
+        # In the three-attempt demo, notify once per new account lockout.
+        # Normal mode retains the existing once-per-tier anti-spam policy.
         # Only a verified email is a trusted account-owner destination.
         user = db.execute(select(User.email, User.verified_at).where(User.id == account_id)).one()
         if user.verified_at is not None:
-            alert = PendingLockoutAlert(account_id, user.email, tier, count, at, ip, agent)
+            alert = PendingLockoutAlert(account_id, user.email, tier, count, at, ip, agent, seconds)
     return _status(db, state, at, alert)
 
 

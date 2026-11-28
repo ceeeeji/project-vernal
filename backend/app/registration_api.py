@@ -9,11 +9,12 @@ import ipaddress
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from app.login_ip_block import lock_and_check_ip, IpPolicyError
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Header
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -96,6 +97,52 @@ class RegistrationRequest(RegistrationCore):
     website: str | None = Field(default=None, description="Hidden field; leave empty.")
 
 
+class RegistrationAvailabilityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    username: str = Field(min_length=6, max_length=20, pattern=r"^[A-Za-z][A-Za-z0-9]{5,19}$")
+    email: EmailStr
+    captcha_token: str | None = Field(default=None, max_length=8192, repr=False)
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value):
+        if len(value) > 100:
+            raise ValueError("Email must contain at most 100 characters.")
+        return value.lower()
+
+
+@router.post("/registration-availability", dependencies=[Depends(require_csrf)])
+async def registration_availability(data: RegistrationAvailabilityRequest, request: Request,
+                                    response: Response, db: Session = Depends(get_db),
+                                    settings: Settings = Depends(get_settings)):
+    # This intentionally reveals only whether either supplied identifier is unavailable.
+    # A fresh CAPTCHA and a persistent per-IP quota limit enumeration abuse.
+    if not await verify_captcha(data.captcha_token, expected_action="registration_availability", settings=settings):
+        raise HTTPException(400, "CAPTCHA verification failed. Please try again.")
+    info = _metadata(request)
+    try:
+        with db.begin():
+            block = lock_and_check_ip(db, info["ip_address"])
+            if block.blocked:
+                raise HTTPException(429, "Too many attempts. Please try again later.", headers={"Retry-After": str(block.retry_after_seconds)})
+            now = datetime.now(timezone.utc)
+            since = now - timedelta(minutes=10)
+            count = db.scalar(select(func.count()).select_from(ActivityLog).where(
+                ActivityLog.event_type == "REGISTRATION_AVAILABILITY_CHECK",
+                ActivityLog.ip_address == info["ip_address"], ActivityLog.created_at >= since))
+            if count >= 10:
+                raise HTTPException(429, "Too many registration checks. Please try again later.", headers={"Retry-After": "600"})
+            db.add(ActivityLog(event_type="REGISTRATION_AVAILABILITY_CHECK", created_at=now, **info))
+            unavailable = {
+                "username": db.scalar(select(User.id).where(func.lower(User.username) == data.username.lower())) is not None,
+                "email": db.scalar(select(User.id).where(func.lower(User.email) == data.email)) is not None,
+            }
+        response.headers["Cache-Control"] = "no-store"
+        return unavailable
+    except (SQLAlchemyError, IpPolicyError):
+        raise HTTPException(503, "Account availability check is temporarily unavailable.") from None
+
+
 class RegistrationVerifyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     challenge_id: uuid.UUID
@@ -150,7 +197,7 @@ async def register(
             user = User(
                 id=account_id, username=data.username, email=data.email,
                 password_hash=digest, first_name=data.first_name,
-                family_name=data.family_name, birthdate=data.birthdate,
+                family_name=data.family_name, middle_initial=data.middle_initial, birthdate=data.birthdate,
                 role="user", privacy_notice_version=PRIVACY_NOTICE_VERSION,
                 privacy_consented_at=now,
             )

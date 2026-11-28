@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import get_engine
 from app.models import Base
 
-EXPECTED = '20261126_05'
+EXPECTED = '20261126_07'
 
 def main():
     try:

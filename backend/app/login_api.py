@@ -18,12 +18,13 @@ from app.config import Settings
 from app.security_policy import read_security_policy, SecurityPolicyUnavailable, NORMAL_TIMERS
 from app.csrf import reject_csrf
 from app.database import get_engine
-from app.login_ip_block import IpPolicyError, lock_and_check_ip, normalize_client_ip, record_ip_login_failure
+from app.login_ip_block import effective_ip_failure_threshold, ip_failures_remaining, IpPolicyError, lock_and_check_ip, normalize_client_ip, record_ip_login_failure
 from app.login_lockout import LockoutStateError, lock_and_check_account, record_account_failure
 from app.login_otp import issue_login_otp, resend_login_otp, verify_login_resend_captcha
 from app.login_security import (LoginRequest, CredentialCheck, LOGIN_FAILURE_MESSAGE, CAPTCHA_FAILURE_MESSAGE,
                                 check_login_credentials, record_login_failure, verify_login_captcha)
 from app.models import ActivityLog, User
+from app.login_security import login_identifier_filter
 from app.otp_mailer import OtpMailError, send_otp_email
 from app.otp_security import OtpIssueError, OtpVerificationStatus
 from app.registration_api import get_db, get_settings, require_csrf, _secret
@@ -110,7 +111,8 @@ def _login(db, data, settings, meta, captcha_ok, tasks):
     failure = None
     try:
         with db.begin():
-            timers = read_security_policy(db, settings).timers
+            policy = read_security_policy(db, settings)
+            timers = policy.timers
             _block(db, meta['client_ip'])
             if not captcha_ok:
                 record_login_failure(db, data, result=None, ip_address=meta['client_ip'], user_agent=meta['user_agent'])
@@ -118,7 +120,7 @@ def _login(db, data, settings, meta, captcha_ok, tasks):
             else:
                 # Acquire account state then user row before checking the hash. Unknown usernames
                 # still take the dummy Argon2id path. Never return account-specific timers.
-                account_id = db.scalar(select(User.id).where(func.lower(User.username) == data.username.lower()))
+                account_id = db.scalar(select(User.id).where(login_identifier_filter(data.username)))
                 locked = False
                 if account_id is not None:
                     locked = lock_and_check_account(db, account_id).locked
@@ -129,16 +131,20 @@ def _login(db, data, settings, meta, captcha_ok, tasks):
                 if result.account_id != account_id and result.account_id is not None:
                     raise LockoutStateError('Concurrent account change')
                 if not result.accepted or locked:
+                    threshold = effective_ip_failure_threshold(settings, policy)
                     failure = (401, LOGIN_FAILURE_MESSAGE, None)
                     # Count actual rejected credentials even during a lockout, but do not extend
                     # the account lock. This avoids an IP-counter side channel for wrong passwords.
                     if not result.accepted:
-                        ip_status = record_ip_login_failure(db, data, result=result, timers=timers, **meta)
+                        ip_status = record_ip_login_failure(db, data, result=result, timers=timers, failure_threshold=threshold, fresh_cycle=policy.fresh_attempt_cycle, **meta)
                         if not locked:
-                            status = record_account_failure(db, result.account_id, ip_address=meta['client_ip'], user_agent=meta['user_agent'], timers=timers)
+                            status = record_account_failure(db, result.account_id, ip_address=meta['client_ip'], user_agent=meta['user_agent'], timers=timers, fresh_cycle=policy.fresh_attempt_cycle)
                             alert = status.alert if status else None
                         if ip_status.blocked:
                             failure = (429, 'Too many attempts. Please try again later.', {'Retry-After': str(ip_status.retry_after_seconds)})
+                    if failure[0] == 401:
+                        remaining = ip_failures_remaining(db, meta['client_ip'], timers=timers, failure_threshold=threshold, fresh_cycle=policy.fresh_attempt_cycle)
+                        failure = (401, LOGIN_FAILURE_MESSAGE, {'X-IP-Attempts-Remaining': str(remaining)})
                 else:
                     result_otp = issue_login_otp(db, credentials=result, secret_hex=_secret(settings),
                         deliver=lambda *args: send_otp_email(*args, settings=settings), timers=timers, **meta)
@@ -155,7 +161,7 @@ def _login(db, data, settings, meta, captcha_ok, tasks):
         raise _unavailable() from None
 
 
-@router.post('/login', status_code=200, response_model=RegistrationCreatedResponse, responses=ERRORS,
+@router.post('/login', status_code=200, response_model=RegistrationCreatedResponse, responses={**ERRORS, 401: {**ERRORS[401], 'headers': {'X-IP-Attempts-Remaining': {'schema': {'type': 'integer', 'minimum': 0}, 'description': 'Remaining failed credential checks before the IP limit, not account state.'}}}},
              dependencies=[Depends(require_csrf)], description=CSRF_DESCRIPTION +
              ' Turnstile action login. Correct password only issues an OTP challenge; no session yet. Use the returned timestamps, which follow the effective security policy. '
              'Unknown, incorrect, unverified and locked accounts use a generic 401. Show recovery after two generic failures locally; do not use client counters for enforcement.')

@@ -33,7 +33,7 @@ _DUMMY_HASH = hash_password(secrets.token_urlsafe(32))
 
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, strict=True)
-    username: str = Field(max_length=255, repr=False, description="Username as typed; matching is case-insensitive.")
+    username: str = Field(max_length=255, repr=False, description="Username or email as typed; matching is case-insensitive.")
     password: str = Field(max_length=64, repr=False, description="Exact password; never trim or lowercase.")
     captcha_token: str | None = Field(default=None, max_length=8192, repr=False,
                                       description="Fresh CAPTCHA token; Turnstile action is login.")
@@ -59,24 +59,28 @@ async def verify_login_captcha(data: LoginRequest, *, settings: Settings,
                                 settings=settings, client=client)
 
 
+def login_identifier_filter(identifier: str):
+    if "@" in identifier:
+        return func.lower(User.email) == (identifier.lower() if len(identifier) <= 100 else "")
+    return func.lower(User.username) == (identifier.lower() if _USERNAME.fullmatch(identifier) else "")
+
+
 def check_login_credentials(db: Session, data: LoginRequest) -> CredentialCheck:
     """Read-only check within caller's transaction; no OTP/session or commit.
 
     The caller must apply CAPTCHA/CSRF and rate limits before invoking this.
     Keep the real account ID internal for future account lockout bookkeeping.
     """
-    valid_username = _USERNAME.fullmatch(data.username) is not None
-    username = data.username.lower() if valid_username else ""
     row = db.execute(select(User.id, User.password_hash, User.verified_at)
-                     .where(func.lower(User.username) == username)).one_or_none()
+                     .where(login_identifier_filter(data.username))).one_or_none()
     # Always run a password verification, including unknown or unverified users.
     # Use a dummy hash for invalid password lengths; no password normalization.
     password_in_range = 8 <= len(data.password) <= 64
-    real_candidate = row is not None and valid_username and password_in_range
+    real_candidate = row is not None and password_in_range
     digest = row.password_hash if real_candidate else _DUMMY_HASH
     matches = verify_password(digest, data.password)
     accepted = bool(real_candidate and matches and row.verified_at is not None)
-    return CredentialCheck(account_id=row.id if row is not None and valid_username else None,
+    return CredentialCheck(account_id=row.id if row is not None else None,
                            accepted=accepted)
 
 

@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     # Master permission only; the runtime toggle is stored in PostgreSQL.
     allow_security_demo_mode: bool = False
+    # Applied only while the development-only demo policy is active.
+    demo_ip_failure_threshold: int = Field(default=3, ge=3, le=10)
     db_host: str = "127.0.0.1"
     db_port: int = 5432
     db_name: str = "vernal_db"

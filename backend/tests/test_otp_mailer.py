@@ -16,7 +16,7 @@ def test_email_contains_purpose_code_expiry_and_warning():
         "test@example.com", "registration", "123456", EXPIRY,
         "vernal@example.com",
     )
-    body = msg.get_content()
+    body = msg.get_body(preferencelist=("plain",)).get_content()
     assert "123456" in body
     assert "2026-11-17 08:05:00 PM" in body
     assert "Philippine time" in body
@@ -28,8 +28,8 @@ def test_email_contains_purpose_code_expiry_and_warning():
 def test_email_subjects_differ_by_purpose():
     subjects = [build_otp_message("user@example.com", p, "000000", EXPIRY,
                                   "sender@example.com")["Subject"]
-                for p in ("registration", "login", "password_reset")]
-    assert len(set(subjects)) == 3
+                for p in ("registration", "login", "password_reset", "password_change")]
+    assert len(set(subjects)) == 4
 
 
 def test_header_injection_is_rejected():
@@ -80,3 +80,31 @@ def test_ssl_mode_uses_smtp_ssl():
     smtp = factory.return_value.__enter__.return_value
     smtp.login.assert_called_once()
     smtp.send_message.assert_called_once()
+
+
+@pytest.mark.parametrize("purpose", ["registration", "login", "password_reset", "password_change"])
+def test_branded_otp_has_matching_plain_and_html_parts(purpose):
+    from email import policy
+    from email.parser import BytesParser
+
+    msg = build_otp_message("user@example.com", purpose, "012345", EXPIRY, "sender@example.com")
+    parsed = BytesParser(policy=policy.default).parsebytes(msg.as_bytes())
+    assert parsed.get_content_type() == "multipart/alternative"
+    assert [part.get_content_type() for part in parsed.iter_parts()] == ["text/plain", "text/html"]
+    plain = parsed.get_body(preferencelist=("plain",)).get_content()
+    html = parsed.get_body(preferencelist=("html",)).get_content()
+    for body in (plain, html):
+        assert "012345" in body
+        assert "2026-11-17 08:05:00 PM" in body
+        assert "Philippine time" in body
+        assert "Never share this code" in body
+    assert "Geist" in html and "#83e4ca" in html and "#101e29" in html
+    assert "https://" not in html and "http://" not in html
+    assert "<script" not in html and "<img" not in html
+    assert "012345" not in parsed["Subject"]
+
+
+def test_html_escapes_code_text():
+    msg = build_otp_message("user@example.com", "login", "<b>&", EXPIRY, "sender@example.com")
+    html = msg.get_body(preferencelist=("html",)).get_content()
+    assert "&lt;b&gt;&amp;" in html

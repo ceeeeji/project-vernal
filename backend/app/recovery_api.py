@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.anti_bot import verify_captcha
 from app.config import Settings
 from app.login_api import _meta, _block, _otp_error, _alert_after_commit
-from app.login_ip_block import IpPolicyError, record_ip_login_failure
+from app.login_ip_block import effective_ip_failure_threshold, IpPolicyError, record_ip_login_failure
 from app.login_lockout import lock_and_check_account, record_account_failure, reset_after_completed_login, LockoutStateError
 from app.login_security import LoginRequest, CredentialCheck, _DUMMY_HASH
 from app.models import (User, ActivityLog, AuthenticationAnswer, RecoveryRequest, OtpChallenge,
@@ -151,7 +151,8 @@ def answer(data:Question,request:Request,tasks:BackgroundTasks,db:Session=Depend
     try:
         meta=_meta(request)
         with db.begin():
-            timers=read_security_policy(db,settings).timers
+            policy = read_security_policy(db, settings)
+            timers = policy.timers
             _block(db,meta['client_ip'])
             initial=db.get(RecoveryRequest,data.recovery_id)
             uid=initial.user_id if initial else None
@@ -167,9 +168,9 @@ def answer(data:Question,request:Request,tasks:BackgroundTasks,db:Session=Depend
                     except OtpIssueError as exc: blocked=_otp_error(exc)
                 else:
                     if not correct or not digest:
-                        ipstatus=record_ip_login_failure(db,LoginRequest(username=row.username_typed,password=''),result=CredentialCheck(uid,False),timers=timers,flow='password_reset',**meta)
+                        ipstatus=record_ip_login_failure(db,LoginRequest(username=row.username_typed,password=''),result=CredentialCheck(uid,False),timers=timers, failure_threshold=effective_ip_failure_threshold(settings, policy),fresh_cycle=policy.fresh_attempt_cycle,flow='password_reset',**meta)
                         if uid and not state.locked:
-                            status=record_account_failure(db,uid,ip_address=meta['client_ip'],user_agent=meta['user_agent'],timers=timers)
+                            status=record_account_failure(db,uid,ip_address=meta['client_ip'],user_agent=meta['user_agent'],timers=timers,fresh_cycle=policy.fresh_attempt_cycle)
                             alert=status.alert if status else None
                         if ipstatus.blocked: blocked=HTTPException(429,'Too many attempts. Please try again later.',headers={'Retry-After':str(ipstatus.retry_after_seconds)})
                     else:

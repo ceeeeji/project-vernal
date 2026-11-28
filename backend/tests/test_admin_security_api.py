@@ -41,13 +41,14 @@ def test_normal_defaults_and_no_cache(admin):
     c,_,_,_=admin
     r=c.get(PATH)
     assert r.status_code==200 and r.headers['cache-control']=='no-store'
-    assert r.json()=={'available':True,'enabled':False,'timers':NORMAL_TIMERS.model_dump(),'demo_timers':DEMO_DEFAULT_TIMERS.model_dump()}
+    assert r.json()=={'available':True,'enabled':False,'timers':NORMAL_TIMERS.model_dump(),'demo_timers':DEMO_DEFAULT_TIMERS.model_dump(),'ip_failure_threshold':10,'demo_ip_failure_threshold':3}
 
 def test_enable_update_disable_and_audit(admin):
     c,e,u,_=admin
     data=payload(otp_expiration_seconds=45)
     r=update(c,data)
-    assert r.status_code==200 and r.json()['timers']==data['demo_timers']
+    assert r.status_code==200 and r.json()['timers']=={**data['demo_timers'], 'ip_failure_window_seconds': 600}
+    assert r.json()['demo_timers']==data['demo_timers']
     assert c.get(PATH).json()==r.json()
     assert update(c,payload(otp_expiration_seconds=55)).status_code==200
     r=update(c,payload(False,otp_expiration_seconds=55))
