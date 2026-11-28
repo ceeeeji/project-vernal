@@ -1,0 +1,13 @@
+/* Shared by registration, login, recovery and account password change. */
+.vn-otp { position: relative; width: 100%; max-width: 380px; margin: 8px 0 16px; }
+.vn-otp-slots { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: clamp(4px,1.2vw,10px); pointer-events: none; }
+.vn-otp-slots span { display:grid; place-items:center; aspect-ratio: .88; min-height: 38px; max-height: 60px; border-radius: 10px; background: var(--vd-input,var(--bg)); border:1px solid var(--vd-line,var(--line)); color:var(--muted); font: 600 clamp(18px,3vw,26px)/1 var(--font-geist-mono,monospace); }
+.vn-otp-slots span[data-filled="true"] { color:var(--ink); border-color:var(--mint); }
+.vn-otp:focus-within .vn-otp-slots span[data-current="true"] { outline:2px solid var(--mint); outline-offset:2px; }
+.vn .vn-otp input.vn-otp-input, .vd .vn-otp input.vn-otp-input { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; opacity:0; cursor:text; }
+.vn-otp[data-disabled="true"] { opacity:.55; }
+.vn-feedback, .vd .vn-feedback { display:grid; gap:5px; padding:12px 14px; margin:12px 0; color:#ffd1cc; border:1px solid #bd6c70; border-inline-start:4px solid #f29791; border-radius:9px; background: #39242c; font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
+.vn-feedback strong { font-weight:650; }
+.vn[data-theme="light"] .vn-feedback, .vd[data-theme="light"] .vn-feedback { color:#872832; background:#fff1f0; border-color:#b94d54; }
+.vn-feedback[data-success="true"] { color:var(--mint); border-color:var(--mint); background:color-mix(in srgb,var(--mint) 8%,var(--panel)); }
+.vn[data-theme="light"] .vn-feedback[data-success="true"] { color:#146650; border-color:#438b77; background:#eaf7f0; }

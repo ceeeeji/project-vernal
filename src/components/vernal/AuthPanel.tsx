@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AuthError, errorText, postAuth, saveLogin } from "../../lib/auth-flow";
 import { challengeFrom } from "../../lib/registration";
@@ -11,7 +11,16 @@ import { PasswordField } from "./PasswordField";
 import { AuthTour } from "./AuthTour";
 import { Shell } from "./Shell";
 
-export function AuthPanel({ mode }: { mode: "login" }) {
+const RETRY_KEY = "vernal.login.retryAt";
+
+function storeRetry(deadline: number) {
+  try {
+    if (deadline > Date.now()) sessionStorage.setItem(RETRY_KEY, String(deadline));
+    else sessionStorage.removeItem(RETRY_KEY);
+  } catch { /* Server remains authoritative. */ }
+}
+
+export function AuthPanel({ mode, passwordChanged = false }: { mode: "login"; passwordChanged?: boolean }) {
   const [password, setPassword] = useState("");
   const router = useRouter();
   const [username, setUsername] = useState("");
@@ -22,28 +31,55 @@ export function AuthPanel({ mode }: { mode: "login" }) {
   const [generation, setGeneration] = useState(0);
   const [failures, setFailures] = useState(0);
   const [retryAt, setRetryAt] = useState(0);
+  const [credentialError, setCredentialError] = useState(false);
+  const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
   const wait = useCountdown(retryAt);
   const lock = useRef(false);
+
+  useEffect(() => {
+    try {
+      const deadline = Number(sessionStorage.getItem(RETRY_KEY));
+      if (Number.isFinite(deadline) && deadline > Date.now()) {
+        setRetryAt(deadline);
+        setFailures(2);
+      } else storeRetry(0);
+    } catch { /* Storage may be unavailable. */ }
+  }, []);
+
+  useEffect(() => {
+    if (retryAt && wait === 0 && Date.now() >= retryAt) storeRetry(0);
+  }, [retryAt, wait]);
+
+  const timeLeft = `${String(Math.floor(wait / 60)).padStart(2, "0")}:${String(wait % 60).padStart(2, "0")}`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (lock.current || Date.now() < retryAt || !username || !password || !token) return;
     lock.current = true;
     setPending(true);
+    setRetryAt(0);
     setToken("");
     setError("");
+    setCredentialError(false);
+    setAttemptsRemaining(null);
     try {
       const reply = await postAuth("login", { username, password, captcha_token: token });
+      storeRetry(0);
       saveLogin({ ...challengeFrom(reply), failures: 0 });
       setPassword("");
       router.push("/verify/login");
     } catch (error) {
       if (error instanceof AuthError && error.status === 401) {
         setFailures(n => n + 1);
-        setError("Invalid username or password.");
+        setCredentialError(true);
+        setAttemptsRemaining(error.ipAttemptsRemaining);
+        setError("Invalid username, email, or password.");
       } else {
-        if (error instanceof AuthError && error.status === 429) setRetryAt(error.retryAt);
-        setError(errorText(error));
+        if (error instanceof AuthError && error.status === 429 && error.retryAt > Date.now()) {
+          setRetryAt(error.retryAt);
+          storeRetry(error.retryAt);
+          setFailures(n => Math.max(n, 2));
+        } else setError(errorText(error));
       }
     } finally {
       setGeneration(n => n + 1);
@@ -59,9 +95,21 @@ export function AuthPanel({ mode }: { mode: "login" }) {
         <section className="vn-auth-panel" aria-labelledby="auth-title">
           <h1 id="auth-title">Welcome back<em>.</em></h1>
           <p className="vn-muted">Log in to your vernal vault.</p>
+          {passwordChanged && <p role="status" className="vn-password-changed">Successfully Change Password. Log in using your new password.</p>}
           <form onSubmit={submit}>
-            <label htmlFor="username">Username</label>
-            <input id="username" required type="text" maxLength={255} value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Enter your username" />
+            {wait > 0 ? (
+              <div className="vn-login-alert vn-login-alert-error" role="group" aria-label="Temporary sign-in restriction">
+                <strong role="status">Too many attempts.</strong>
+                <span>Try again in <em aria-live="off">{timeLeft}</em>.</span>
+              </div>
+            ) : error && credentialError ? (
+              <div className="vn-login-alert vn-login-alert-error" role="alert">
+                <strong>Invalid username, email, or password.</strong>
+                {attemptsRemaining !== null && attemptsRemaining > 0 && <span>{attemptsRemaining} {attemptsRemaining === 1 ? "attempt" : "attempts"} remaining before IP restriction.</span>}
+              </div>
+            ) : error ? <div role="alert" className="vn-feedback"><strong>Sign-in needs attention</strong>{error}</div> : retryAt > 0 ? <p className="vn-login-ready" role="status">You can try signing in again.</p> : null}
+            <label htmlFor="username">Username or email</label>
+            <input id="username" required type="text" maxLength={255} value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Username or email" />
             <PasswordField id="password" label="Password"
               autoComplete="current-password"
               value={password} onChange={setPassword} />
@@ -78,9 +126,8 @@ export function AuthPanel({ mode }: { mode: "login" }) {
                 Log in using Google
               </button>
               <button className="vn-btn vn-primary" disabled={pending || !username || !password || !token || wait > 0}>
-                {pending ? "Please wait…" : wait ? `Try again in ${wait}s` : "Log in"}
+                {pending ? "Please wait…" : "Log in"}
               </button>
-              {error && <small role="alert" className="vn-auth-feedback">{error}</small>}
             </div>
           </form>
           <div className="vn-alternate">New to vernal?{" "}

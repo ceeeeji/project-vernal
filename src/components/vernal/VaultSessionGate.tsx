@@ -7,6 +7,7 @@ import { DemoVault } from "./DemoVault";
 import { SecurityMonitoring } from "./SecurityMonitoring";
 import { SecurityConfiguration } from "./SecurityConfiguration";
 import { Shell } from "./Shell";
+import { resetThemeAfterSignOut } from "./preferences";
 import Link from "next/link";
 
 export function VaultSessionGate({ admin = false, monitoring = false }: { admin?: boolean; monitoring?: boolean }) {
@@ -39,6 +40,7 @@ export function VaultSessionGate({ admin = false, monitoring = false }: { admin?
   const leave = useCallback(() => {
     ++version.current;
     show(null);
+    resetThemeAfterSignOut();
     window.location.replace("/login");
   }, [show]);
 
@@ -71,7 +73,10 @@ export function VaultSessionGate({ admin = false, monitoring = false }: { admin?
     const id = ++version.current;
     try {
       const result = await postAuth(action);
-      if (action === "logout") notifySessionChange();
+      if (action === "logout") {
+        resetThemeAfterSignOut();
+        notifySessionChange();
+      }
       if (!mounted.current) return;
       if (action === "logout") return leave();
       if (version.current !== id) { void check(); return; }
@@ -135,10 +140,10 @@ export function VaultSessionGate({ admin = false, monitoring = false }: { admin?
     <p role="status">{notice || "Checking your session…"}</p>
     {notice && <button className="vn-btn" onClick={() => void recheck()}>Retry</button>}
   </div></main>;
-  if (admin && session.role !== "admin") return <Shell section="admin">
+  if (admin && session.role !== "admin") return <Shell section="admin" authenticated>
     <section className="sc-page"><h1>Administrator access required</h1><Link className="vn-btn" href="/vault">Return to vault</Link></section>
   </Shell>;
-  if (admin) return <Shell section="admin">
+  if (admin) return <Shell section="admin" authenticated>
     {monitoring ? <SecurityMonitoring key={session.username}/> : <SecurityConfiguration key={session.username} />}
     {(warning || notice) && <aside className="sc-session" role="status" data-session-control>
       {warning && <>Your session is about to expire. <button className="vn-btn vn-primary" disabled={pending}

@@ -56,6 +56,13 @@ export async function submitRegistration(action: "register" | "verify-registrati
       }
     }
   } else if (typeof detail?.field === "string") fields[detail.field] = detail.message;
+  if (action === "register" && reply.status === 409) {
+    message = "An account already uses this username or email address. Choose different details or log in.";
+    if (!Object.keys(fields).length) {
+      fields.username = "Check this username or email address.";
+      fields.email = "Check this username or email address.";
+    }
+  }
   if (action === "register" && reply.status === 400) fields.captcha_token = message;
   throw new RegistrationError(message, fields, Number(reply.headers.get("Retry-After")) || 0);
 }
@@ -82,7 +89,7 @@ export function strength(password: string) {
 }
 
 export const initialForm = {
-  first_name: "", family_name: "", birthdate: "", username: "", email: "", password: "",
+  first_name: "", middle_initial: "", family_name: "", birthdate: "", username: "", email: "", password: "",
   password_confirmation: "", security_questions: Array.from({ length: 3 }, () => ({ question_number: 0, answer: "" })),
   privacy_consent: false, website: "",
 };
@@ -101,6 +108,7 @@ export function validate(step: number, form: FormData, token: string): Fields {
       else if (name.split(" ").some(word => word !== word[0].toUpperCase() + word.slice(1).toLowerCase()))
         errors[key] = "Capitalize only the first letter of each word.";
     }
+    if (form.middle_initial && (!/^\p{L}$/u.test(form.middle_initial) || form.middle_initial.toUpperCase().length !== 1)) errors.middle_initial = "Enter one letter only.";
     const age = ageOnManilaDate(form.birthdate);
     if (age === null) errors.birthdate = "Enter a valid birthdate.";
     else if (age < 0) errors.birthdate = "Birthdate cannot be in the future.";
@@ -128,4 +136,20 @@ export function validate(step: number, form: FormData, token: string): Fields {
     if (!token) errors.captcha_token = "Complete the security check.";
   }
   return errors;
+}
+
+export async function checkRegistrationAvailability(username: string, email: string, captcha_token: string) {
+  const options = { cache: "no-store", credentials: "include" } as const;
+  const csrf = await fetch("/api/auth/csrf", options);
+  const token = csrf.ok && (await csrf.json()).csrf_token;
+  if (!token) throw new Error("Could not start a secure request. Please try again.");
+  const response = await fetch("/api/auth/registration-availability", { ...options, method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": token }, body: JSON.stringify({ username, email, captcha_token }) });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.username !== "boolean" || typeof data?.email !== "boolean") {
+    throw new RegistrationError(typeof data?.detail === "string" ? data.detail : "Could not check account availability. Please try again.", {}, Number(response.headers.get("Retry-After")) || 0);
+  }
+  const fields: Fields = {};
+  if (data.username) fields.username = "This username is already registered. Choose another.";
+  if (data.email) fields.email = "An account already uses this email address.";
+  return fields;
 }

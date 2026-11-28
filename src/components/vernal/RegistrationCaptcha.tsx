@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type Action = "registration" | "registration_resend" | "login" | "login_resend" | "password_reset" | "password_reset_resend";
+type Action = "registration_availability" | "registration" | "registration_resend" | "login" | "login_resend" | "password_reset" | "password_reset_resend";
 type Options = {
   sitekey: string;
   action: Action;
@@ -90,8 +90,8 @@ export function RegistrationCaptcha({ action, onToken }: { action: Action; onTok
     return () => { active = false; cleanup?.(); };
   }, [action, generation, onToken]);
 
-  if (!sitekey) return <p role="alert">The security check is unavailable.</p>;
-  return <><div ref={box} />{error && <div><small role="alert">{error}</small>{" "}
+  if (!sitekey) return <p className="vn-feedback" role="alert">The security check is unavailable.</p>;
+  return <><div ref={box} />{error && <div><div className="vn-feedback" role="alert">{error}</div>{" "}
     <button className="vn-resend" type="button" onClick={() => {
       onToken(""); setError(""); setGeneration(n => n + 1);
     }}>Retry security check</button></div>}</>;

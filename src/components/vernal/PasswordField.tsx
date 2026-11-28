@@ -22,7 +22,7 @@ export function PasswordField({ id, label, autoComplete, value, onChange, error 
         <input
           id={id}
           type={visible ? "text" : "password"}
-          placeholder={label.toLowerCase().includes("confirm") ? "Re-enter your password" : autoComplete === "current-password" ? "Enter your password" : id === "password" ? "8–64 characters, including a symbol" : "Enter your new password"}
+          placeholder={label.toLowerCase().includes("confirm") ? "Confirm password" : autoComplete === "current-password" ? "Enter your password" : id === "password" ? "Enter password" : "Enter your new password"}
           autoComplete={autoComplete}
           value={value}
           onChange={event => onChange(event.target.value)}

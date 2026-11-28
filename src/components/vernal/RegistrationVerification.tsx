@@ -1,4 +1,5 @@
 "use client";
+import { OtpField } from "./OtpField";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { challengeFrom, recall, RegistrationError, remember, submitRegistration, type Challenge } from "../../lib/registration";
@@ -22,6 +23,7 @@ function VerificationForm() {
   const lock = useRef(false);
   const [active, setActive] = useState(false);
   const [message, setMessage] = useState("");
+  const [success, setSuccess] = useState(false);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -35,14 +37,14 @@ function VerificationForm() {
     const at = Date.now();
     if (resending ? at < Date.parse(challenge.next_resend_at) || !token :
         at >= Date.parse(challenge.expires_at) || !/^\d{6}$/.test(code)) return;
-    lock.current = true; setBusy(true); setMessage("");
+    lock.current = true; setBusy(true); setMessage(""); setSuccess(false);
     try {
       if (resending) {
         const submissionToken = token;
         setToken("");
         const data = await submitRegistration("resend-registration-otp", { challenge_id: challenge.challenge_id, captcha_token: submissionToken });
         replace(challengeFrom(data)); setCode(""); setResending(false);
-        setMessage(data.message);
+        setSuccess(true); setMessage(data.message);
       } else {
         const data = await submitRegistration("verify-registration", { challenge_id: challenge.challenge_id, otp: code });
         remember(null); setChallenge(null); setActive(true); setCode(""); setMessage(data.message);
@@ -64,8 +66,7 @@ function VerificationForm() {
       : challenge ? <><p className="vn-muted">{expired ? "Your code has expired. Request a new one to continue." : "Enter the six-digit code sent to your email."}</p>
         <form onSubmit={send}>{resending ? <><label>Security check for a new code</label><RegistrationCaptcha action="registration_resend" key={attempt} onToken={setToken}/></>
           : <><label htmlFor="verification-code">Verification code</label>
-          <input id="verification-code" placeholder="000000" className="vn-code" inputMode="numeric" autoComplete="one-time-code" value={code}
-            disabled={busy || expired} onChange={e => setCode(e.target.value.replace(/\D/g,"").slice(0,6))}/></>}
+          <OtpField id="verification-code" value={code} onChange={setCode} disabled={busy || expired}/></>}
           <div className="vn-auth-actions"><button className="vn-btn vn-primary"
             disabled={busy || (resending ? !token || wait > 0 : expired || code.length !== 6)}>
             {busy ? "Please wait…" : resending ? "Send new code" : "Verify email"}</button>
@@ -73,7 +74,7 @@ function VerificationForm() {
             onClick={() => { setResending(!resending); setToken(""); setMessage(""); }}>
             {resending ? "Back to verification" : wait ? `Resend in ${wait}s` : "Resend code"}</button>
           {resending && wait > 0 && <small>Try again in {wait}s.</small>}
-          <small role="status">{message}</small></div></form></>
+          {message && <div className="vn-feedback" data-success={success} role={success ? "status" : "alert"}><strong>{success ? "Code sent" : "Verification needs attention"}</strong>{message}</div>}</div></form></>
       : <p>Start registration to receive a verification code. <Link href="/register">Create account</Link></p>}
     </section></div></Shell>;
 }

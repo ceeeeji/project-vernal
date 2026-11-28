@@ -1,5 +1,6 @@
 "use client";
 
+import { OtpField } from "./OtpField";
 import Link from "next/link";
 import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -25,6 +26,7 @@ function VerificationForm() {
   const [busy, setBusy] = useState(false);
   const [retryAt, setRetryAt] = useState(0);
   const [message, setMessage] = useState("");
+  const [success, setSuccess] = useState(false);
   const lock = useRef(false);
   const expiresAt = Date.parse(challenge?.expires_at || "") || 0;
   const resendAt = Date.parse(challenge?.next_resend_at || "") || 0;
@@ -41,13 +43,13 @@ function VerificationForm() {
         (resend ? !token || now < resendAt : !/^\d{6}$/.test(code))) return;
     lock.current = true;
     setBusy(true);
-    setMessage("");
+    setMessage(""); setSuccess(false);
     try {
       if (resend) {
         setToken("");
         const result = await postAuth("resend-login-otp", { challenge_id: challenge.challenge_id, captcha_token: token });
         replace({ ...challengeFrom(result), failures: 0 });
-        setCode(""); setResend(false); setMessage("A new code has been sent. Use the latest email.");
+        setCode(""); setResend(false); setSuccess(true); setMessage("A new code has been sent. Use the latest email.");
       } else {
         sessionFrom(await postAuth("verify-login", { challenge_id: challenge.challenge_id, otp: code }));
         replace(null); setCode(""); notifySessionChange(); router.replace("/vault");
@@ -80,9 +82,7 @@ function VerificationForm() {
           <form onSubmit={submit}>
             {resend ? <><span>Security check for a new code</span><RegistrationCaptcha key={generation} action="login_resend" onToken={setToken}/></> :
               <><label htmlFor="verification-code">Verification code</label>
-                <input className="vn-code" id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code"
-                  required placeholder="000000" value={code} disabled={busy}
-                  onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0,6))}/></>}
+                <OtpField id="verification-code" value={code} onChange={setCode} disabled={busy}/></>}
             <div className="vn-auth-actions">
               <button className="vn-btn vn-primary" disabled={busy || !!blocked || (resend ? !token || !!wait : code.length !== 6)}>
                 {busy ? "Please wait…" : blocked ? `Try again in ${blocked}s` : resend ? (wait ? `Send in ${wait}s` : "Send new code") : "Verify and continue"}
@@ -93,7 +93,7 @@ function VerificationForm() {
               </button>
             </div>
           </form></>}
-      {message && <small role="status">{message}</small>}
+      {message && <div className="vn-feedback" data-success={success} role={success ? "status" : "alert"}><strong>{success ? "Code sent" : "Verification needs attention"}</strong>{message}</div>}
       <div className="vn-alternate"><Link href="/login">Back to login</Link></div>
     </section></div></Shell>;
 }

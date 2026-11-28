@@ -3,11 +3,17 @@
 .sc-card, .sc-session { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: clamp(14px, 3vw, 32px); }
 .sc-card fieldset { padding: 0; margin: 0; border: 0; min-width: 0; display: grid; gap: 14px; }
 .sc-card legend { margin-bottom: 6px; font-size: 1.25rem; font-weight: 650; }
-.sc-toggle { display: flex; justify-content: space-between; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--line); font-weight: 650; }
-.sc-toggle input { appearance: none; width: 44px; height: 25px; margin: 0; border-radius: 20px; background: var(--bg); border: 1px solid var(--muted); cursor: pointer; }
-.sc-toggle input::before { content: ""; display: block; width: 17px; height: 17px; margin: 3px; border-radius: 50%; background: var(--muted); transition: transform .16s; }
-.sc-toggle input:checked { background: var(--mint); }
-.sc-toggle input:checked::before { background: var(--bg); transform: translateX(18px); }
+.vn .sc-card label.sc-toggle { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--line); font-weight: 650; }
+.sc-switch { position: relative; display: inline-flex; flex: 0 0 44px; width: 44px; height: 24px; }
+/* Native checkbox remains keyboard-accessible; visual track is independent of global text-input rules. */
+.vn .sc-card .sc-switch input[type="checkbox"] { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.sc-switch-track { position: absolute; inset: 0; border: 1px solid var(--muted); background: var(--bg); border-radius: 999px; pointer-events: none; transition: background .16s, border-color .16s; }
+.sc-switch-track::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .16s, background .16s; }
+.sc-switch input:checked + .sc-switch-track { background: var(--mint); border-color: var(--mint); }
+.sc-switch input:checked + .sc-switch-track::before { background: var(--bg); transform: translateX(20px); }
+.sc-switch input:focus-visible + .sc-switch-track { outline: 2px solid var(--mint); outline-offset: 4px; }
+.sc-switch input:disabled { cursor: default; }
+.sc-switch input:disabled + .sc-switch-track { opacity: .5; }
 .sc-card table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .sc-card th, .sc-card td { text-align: left; border-bottom: 1px solid var(--line); padding: .55rem .3rem; }
 .sc-card thead { color: var(--muted); font-size: .84rem; }
@@ -23,5 +29,9 @@
   .sc-card th, .sc-card td { font-size: .82rem; padding-inline: .18rem; }
   .sc-card td input { width: 4.3rem; }
 }
-@media(prefers-reduced-motion: reduce) { .sc-toggle input::before { transition: none; } }
-.vn[data-reduce-motion="true"] .sc-toggle input::before { transition: none; }
+@media(prefers-reduced-motion: reduce) { .sc-switch-track, .sc-switch-track::before { transition: none; } }
+.vn[data-reduce-motion="true"] .sc-switch-track, .vn[data-reduce-motion="true"] .sc-switch-track::before { transition: none; }
+
+.sc-page > .vn-btn, .sc-footer .vn-btn { justify-self:start; width:fit-content; max-width:100%; min-height:40px; padding:9px 14px; }
+
+.sc-presets .vn-btn { width:fit-content; max-width:100%; min-height:38px; padding:8px 12px; font-size:13px; }

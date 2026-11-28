@@ -89,3 +89,6 @@
   background: var(--mint);
   border-radius: 3px 3px 0 0;
 }
+
+.sm-page header a { justify-self:start; width:fit-content; max-width:100%; display:inline-flex; align-items:center; padding:9px 14px; border:1px solid var(--line); border-radius:9px; background:var(--panel); text-decoration:none; font-size:14px; }
+.sm-filters .vn-btn { justify-self:start; width:fit-content; min-height:40px; padding:9px 14px; }

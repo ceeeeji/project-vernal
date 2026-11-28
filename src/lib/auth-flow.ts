@@ -11,7 +11,7 @@ export function sessionFrom(value: Partial<VaultSession> | null): VaultSession {
 }
 
 export class AuthError extends Error {
-  constructor(readonly status: number, message: string, readonly retryAt = 0) { super(message); }
+  constructor(readonly status: number, message: string, readonly retryAt = 0, readonly ipAttemptsRemaining: number | null = null) { super(message); }
 }
 async function request(path: string, init?: RequestInit) {
   const response = await fetch(path, { ...init, credentials: "include", cache: "no-store" });
@@ -20,7 +20,9 @@ async function request(path: string, init?: RequestInit) {
     const retry = response.headers.get("Retry-After");
     const retryAt = retry && /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry || "") || 0;
     const details = typeof data?.detail === "string" ? data.detail : data?.detail?.[0]?.msg;
-    throw new AuthError(response.status, details || "The request could not be completed. Please try again.", retryAt);
+    const remaining = response.headers.get("X-IP-Attempts-Remaining");
+    const attempts = remaining !== null && /^\d+$/.test(remaining) && Number(remaining) <= 10 ? Number(remaining) : null;
+    throw new AuthError(response.status, details || "The request could not be completed. Please try again.", retryAt, attempts);
   }
   return data;
 }
@@ -35,6 +37,10 @@ export async function postAuth(action: Write, body?: object) {
 export function demoConfiguration(body?: object) {
   const path = "/api/admin/security-demo";
   return body === undefined ? request(path) : protectedWrite(path, "PUT", "session-csrf", body);
+}
+
+export function accountPasswordChange(action: "start" | "resend" | "complete", body: object) {
+  return protectedWrite("/api/auth/password-change/" + action, "POST", "session-csrf", body);
 }
 
 export function grantStatus() { return request("/api/auth/recovery/status"); }

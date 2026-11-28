@@ -18,6 +18,12 @@ const paths: Record<string, ReactNode> = {
   external: <><path d="M13 3h8v8m0-8L10 14M10 5H4v15h15v-6"/></>,
   eye: <><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></>,
   hidden: <><path d="m3 3 18 18M10 5c5-1 10 4 12 7l-3 4M6 7l-4 5c4 7 10 9 15 5"/></>,
+  chevrons: <path d="m8 9 4-4 4 4m-8 6 4 4 4-4"/>,
+  chevron: <path d="m9 18 6-6-6-6"/>,
+  shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></>,
+  logout: <><path d="M10 17l5-5-5-5m5 5H3m11-9h6v18h-6"/></>,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></>,
+  activity: <path d="M3 12h4l3-7 4 14 3-7h4"/>,
   restore: <><path d="M3 5v6h6m-6 0a9 9 0 1 1 2 8"/></>,
 };
 export function Icon({ name }: { name: string }) {

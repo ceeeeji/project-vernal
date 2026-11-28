@@ -198,3 +198,58 @@ html:has(.vn) { scrollbar-gutter: stable both-edges; }
 .vn-credit { padding-block: 22px; border-top: 1px solid var(--line); }
 .vn-credit small { font-size: 13px; color: var(--muted); }
 .vn-credit strong { color: var(--ink); font-weight: 600; }
+
+.vn .vn-password-changed { padding: 12px 14px; border: 1px solid #478676; border-radius: 9px; margin: 14px 0; color: #9ce9d4; font-size: 13px; line-height: 1.5; }
+.vn[data-theme="light"] .vn-password-changed { color: #12634f; }
+
+/* Login alerts shown above the fields. */
+.vn .vn-login-alert {
+  margin: 0 0 14px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid #6a2f36;
+  background: rgba(127, 34, 47, 0.16);
+  color: #ffb2ac;
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.vn .vn-login-alert strong { font-size: 13px; font-weight: 650; }
+.vn .vn-login-alert span { color: #ffc8c2; }
+.vn .vn-login-alert em {
+  font-style: normal;
+  color: #ff8f8a;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.vn[data-theme="light"] .vn-login-alert {
+  border-color: #dfb4b2;
+  background: #fff1f0;
+  color: #982b39;
+}
+.vn[data-theme="light"] .vn-login-alert span { color: #7f3340; }
+.vn[data-theme="light"] .vn-login-alert em { color: #b42334; }
+.vn .vn-login-ready { color:var(--muted); font-size:13px; margin:0 0 14px; }
+
+
+/* Compact header appearance control, replacing the old Vault navigation link. */
+.vn .vn-theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  transition: color .18s ease, border-color .18s ease, background .18s ease;
+}
+.vn .vn-theme-toggle:hover {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: color-mix(in srgb, var(--mint) 8%, transparent);
+}
+.vn .vn-theme-toggle:focus-visible { outline-offset: 3px; }

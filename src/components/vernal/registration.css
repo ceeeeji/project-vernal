@@ -16,8 +16,10 @@
 .va-layout .vr-fields small { margin: 4px 0 0; }
 .va-layout .vr-fields .vr-consent { margin: 0; line-height: 1.45; align-items: start; }
 .va-layout .vr-consent a { color: var(--mint); text-decoration: underline; }
-.va-layout .vr-actions { grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-top: 18px; }
-.va-layout .vr-actions .vn-primary:only-of-type { grid-column: 1/-1; }
+.va-layout .vr-actions { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; align-items: stretch; padding-top: 18px; }
+.va-layout .vr-actions .vn-btn { width: 100%; min-height: 50px; margin: 0; }
+.va-layout .vr-actions .vr-back { color: var(--ink); text-decoration: none; }
+.va-layout .vr-actions .vr-back:enabled:hover { border-color: var(--mint); color: var(--mint); }
 .va-layout .vr-actions small { grid-column: 1/-1; }
 @media (max-width: 580px) {
   .va-layout .vr-pair, .va-layout .vr-question { grid-template-columns: minmax(0,1fr); gap: 10px; }
@@ -31,3 +33,16 @@
 .vn[data-theme="light"] .vr-strength[data-strength="Weak"] { color:#ae2d32; }
 .vn[data-theme="light"] .vr-strength[data-strength="Medium"] { color:#954700; }
 .vn[data-theme="light"] .vr-strength[data-strength="Strong"] { color:#166f3b; }
+
+.va-layout .vr-actions .vn-feedback { grid-column:1/-1; margin:0; }
+.va-layout .vr-terms { color:var(--muted); font-size:13px; }
+.va-layout .vr-terms a, .vr-legal a { color:var(--mint); text-decoration:underline; }
+.va-layout .vr-question .vn-eye { font-size:11px; width:46px; font-weight:600; }
+.va-layout .vr-fields input[aria-invalid="true"] { border-color:#df7478; }
+
+.va-layout .vr-fields[data-step="1"] .vr-pair:first-child { grid-template-columns: minmax(0,1fr) minmax(105px,.48fr); }
+@media(max-width:420px){ .va-layout .vr-fields[data-step="1"] .vr-pair:first-child { grid-template-columns: minmax(0,1fr); } }
+.va-layout .vr-fields label .vn-muted { font-size:11px; font-weight:400; }
+
+.vn .vr-legal { max-width:760px; margin:36px auto; gap:12px; }
+.vn .vr-legal h2 { margin-top:12px; font-size:20px; }

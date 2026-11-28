@@ -1,5 +1,6 @@
 "use client";
 
+import { OtpField } from "./OtpField";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -7,10 +8,9 @@ import {
   AuthError,
   errorText,
   grantStatus,
-  notifySessionChange,
   postAuth,
-  saveLogin,
 } from "../../lib/auth-flow";
+import { finishPasswordChange } from "../../lib/password-change-transition";
 import { challengeFrom, strength, type Challenge } from "../../lib/registration";
 import { answerError, passwordError } from "../../lib/password-recovery";
 import { useCountdown } from "../../lib/use-countdown";
@@ -251,17 +251,7 @@ function Recover() {
           {challenge && !resend && (
             <>
               <label htmlFor="recovery-otp">Verification code</label>
-              <input
-                id="recovery-otp"
-                className="vn-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                required
-                placeholder="000000"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              />
+              <OtpField id="recovery-otp" value={code} onChange={setCode} disabled={busy}/>
             </>
           )}
           {captcha && (
@@ -304,7 +294,7 @@ function Recover() {
           </div>
         </form>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <div className="vn-feedback" role="alert"><strong>Recovery needs attention</strong>{error}</div>}
       {status && <p role="status">{status}</p>}
     </>
   );
@@ -369,9 +359,9 @@ function ChangePassword() {
     };
   }, [revision, router, saved]);
   useEffect(() => {
-    if (!saved && !deadline) return;
-    const time = saved ? 3500 : Math.max(0, deadline - Date.now());
-    const id = setTimeout(() => router.replace(saved ? "/login" : "/forgot-password"), time);
+    if (saved || !deadline) return;
+    const time = Math.max(0, deadline - Date.now());
+    const id = setTimeout(() => router.replace("/forgot-password"), time);
     return () => clearTimeout(id);
   }, [saved, deadline, router]);
   async function submit(e: FormEvent) {
@@ -393,9 +383,8 @@ function ChangePassword() {
       if (typeof reply?.message !== "string") throw new Error("Incomplete response");
       setPassword("");
       setConfirm("");
-      saveLogin(null);
-      notifySessionChange();
       setSaved(true);
+      finishPasswordChange();
     } catch (e) {
       if (e instanceof AuthError && e.status === 401) router.replace("/forgot-password");
       else {
@@ -453,7 +442,7 @@ function ChangePassword() {
       ) : (
         <p>Checking recovery authorization…</p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <div className="vn-feedback" role="alert"><strong>Recovery needs attention</strong>{error}</div>}
     </>
   );
 }

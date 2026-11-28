@@ -41,6 +41,12 @@ function save(change: Partial<Preferences>) {
   try { localStorage.setItem(key, memory); memoryOnly = false; } catch { memoryOnly = true; }
   window.dispatchEvent(new Event(changed));
 }
+// Returning to the public site after sign-out starts with Vernal's default
+// appearance, without clearing unrelated accessibility or layout settings.
+export function resetThemeAfterSignOut() {
+  save({ theme: defaults.theme });
+}
+
 function watchSystemTheme(refresh: () => void) {
   const media = window.matchMedia("(prefers-color-scheme: light)");
   media.addEventListener("change", refresh);

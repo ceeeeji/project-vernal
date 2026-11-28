@@ -59,13 +59,13 @@ export function Inspector({ item, close, edit, favorite, trash, copy }: {
   const [revealed, setRevealed] = useState(false);
   const address = webAddress(item.url);
   return <aside className="vd-inspector" aria-label="Login details" id="vd-detail">
-    <div className="vd-inspect-tools">
+    <div className="vd-inspect-tools"><span className="vd-inspect-label">LOGIN DETAILS</span>
       {!item.deleted && <button aria-label={item.favorite ? "Remove from favorites" : "Add to favorites"} className={item.favorite ? "vd-fav" : ""} onClick={favorite}><Icon name="star"/></button>}
       <button aria-label="Close details" onClick={close}><Icon name="close"/></button>
     </div>
     <div className="vd-identity"><ServiceMark name={item.name} url={item.url}/><div><h2>{item.name}</h2><small>Login</small></div></div>
     <div className="vd-tabs" aria-label="Entry information"><button aria-pressed={!history} onClick={() => setHistory(false)}>Details</button><button aria-pressed={history} onClick={() => setHistory(true)}>History</button></div>
-    {history ? <ol className="vd-history">{item.history.map((event, i) => <li key={event.at+i}><strong>{event.action}</strong><small>{dateLabel(event.at)}</small></li>)}</ol> :
+    <div className="vd-inspect-content">{history ? <ol className="vd-history">{item.history.map((event, i) => <li key={event.at+i}><strong>{event.action}</strong><small>{dateLabel(event.at)}</small></li>)}</ol> :
       <dl className="vd-fields">
         <dt>Name</dt><dd>{item.name}</dd>
         <dt>Username</dt><dd><span>{item.username || "—"}</span>{item.username && <button aria-label="Copy username" onClick={() => copy(item.username, "Username")}><Icon name="copy"/></button>}</dd>
@@ -74,8 +74,9 @@ export function Inspector({ item, close, edit, favorite, trash, copy }: {
         <dt>Notes</dt><dd className="vd-notes">{item.notes || "—"}</dd>
       </dl>}
     <div className="vd-updated">Last updated <time dateTime={item.updated}>{dateLabel(item.updated)}</time></div>
+    </div>
     <footer className="vd-inspect-actions">
-      {!item.deleted && <><button onClick={edit}><Icon name="edit"/>Edit</button><button disabled={!item.password} onClick={() => copy(item.password, "Password")}><Icon name="copy"/>Copy password</button></>}
+      {!item.deleted && <><button className="vd-edit-action" onClick={edit}><Icon name="edit"/>Edit</button><button disabled={!item.password} onClick={() => copy(item.password, "Password")}><Icon name="copy"/>Copy password</button></>}
       <button className={item.deleted ? "" : "vd-danger"} onClick={trash}><Icon name={item.deleted ? "restore" : "trash"}/>{item.deleted ? "Restore login" : "Delete"}</button>
     </footer>
   </aside>;

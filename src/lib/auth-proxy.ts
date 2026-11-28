@@ -1,9 +1,10 @@
 const methods = new Map([
-  ["csrf", "GET"], ["register", "POST"], ["verify-registration", "POST"],
+  ["csrf", "GET"], ["register", "POST"], ["registration-availability", "POST"], ["verify-registration", "POST"],
   ["resend-registration-otp", "POST"], ["login", "POST"], ["verify-login", "POST"],
   ["resend-login-otp", "POST"], ["me", "GET"], ["session-csrf", "GET"],
   ["forgot-password", "POST"], ["recovery/answer", "POST"], ["recovery/verify", "POST"],
   ["recovery/resend", "POST"], ["recovery/status", "GET"], ["recovery/change-password", "POST"],
+  ["password-change/start", "POST"], ["password-change/resend", "POST"], ["password-change/complete", "POST"],
   ["session/activity", "POST"], ["logout", "POST"],
 ]);
 
@@ -58,6 +59,8 @@ async function forward(request: Request, path: string) {
     for (const cookie of upstream.headers.getSetCookie()) outgoing.append("Set-Cookie", cookie);
     const retry = upstream.headers.get("Retry-After");
     if (retry) outgoing.set("Retry-After", retry);
+    const remaining = upstream.headers.get("X-IP-Attempts-Remaining");
+    if (remaining !== null) outgoing.set("X-IP-Attempts-Remaining", remaining);
     return new Response(upstream.body, { status: upstream.status, headers: outgoing });
   } catch {
     return Response.json({ detail: "The authentication service could not be reached." },
